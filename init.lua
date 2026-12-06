@@ -259,19 +259,34 @@ bind("SUPER + M", "System Monitor", function() return zl.exec_command("otter-mon
 bind("SUPER + SHIFT + F", "Nemo Files", function() return zl.exec_command("nemo") end)
 
 -- Focus direction
--- v4.4: heal after focus_direction, same pattern as the workspace-switch
--- heal. The arrange that a focus change triggers can run while the
--- layout_info focus field still lags on the PREVIOUS window, so the
--- hook's follow-focus shift is derived from stale focus and the newly
--- focused window can end up committed off-screen (observed live moving
--- focus RIGHT: focus landed at x=area_width, just off the right edge).
--- A correction rearrange right after the focus move re-derives the strip
--- with settled focus, so follow-focus is symmetric in all directions.
+-- v4.5: after a keyboard focus move, scroll the ribbon to the new focus.
+-- zl.focus_direction() updates layout_info's focus field SYNCHRONOUSLY
+-- (verified live), so scroll_to_focus() here always reads the TRUE new
+-- focus and deterministically updates the stateful ribbon offset
+-- (view_shift in split_columns.lua). The layout hook itself no longer
+-- derives geometry from the focus field — that was the v4.3 mouse-
+-- traversal oscillation: async coalesced arranges + follow_mouse
+-- feedback loop. Mouse-driven focus changes never call scroll_to_focus,
+-- so pointer traversal cannot move the ribbon.
 local function heal_focus()
-    if _G.zl_split and _G.zl_split.rearrange then _G.zl_split.rearrange() end
+    if _G.zl_split and _G.zl_split.scroll_to_focus then
+        _G.zl_split.scroll_to_focus()
+    elseif _G.zl_split and _G.zl_split.rearrange then
+        _G.zl_split.rearrange()
+    end
 end
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
     bind("SUPER + " .. dir, "Focus " .. dir, function()
+        -- Stacking (stack_columns.lua): Super+Up/Down are context-aware —
+        -- when the focused window is a tab-group member they flip through
+        -- the stack instead of moving focus. Otherwise normal behaviour.
+        if (dir == "up" or dir == "down") and _G.zl_stack and _G.zl_stack.cycle then
+            local stepped = _G.zl_stack.cycle(dir == "up" and -1 or 1)
+            if stepped then
+                heal_focus()
+                return true
+            end
+        end
         local r = zl.focus_direction(dir)
         heal_focus()
         return r
@@ -398,3 +413,9 @@ end)
 
 -- Column-split feature: Super+[ consume / Super+] eject (see module)
 require("split_columns")
+
+-- Column-stacking feature: Super+P tag / Super+, push / Super+. eject,
+-- context-aware Super+Up/Down flip (see module). Loaded after
+-- split_columns: the stacking module registers no event handlers, so the
+-- split module's "must be required last" ordering rule is unaffected.
+require("stack_columns")

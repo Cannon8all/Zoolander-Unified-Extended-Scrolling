@@ -1,4 +1,48 @@
--- split_columns.lua — split Scrolling columns into vertical stacks (v4.2)
+-- split_columns.lua — split Scrolling columns into vertical stacks (v4.7)
+--
+--   v4.7 fix — EMPTY-WORKSPACE STATE (camera parked off the strip):
+--     view_shift is re-anchored on keybinds (scroll_to_focus) and on
+--     spawns (spawn-follow), but NEVER when windows close. Closing
+--     shrinks the strip while the camera stays put: a camera parked at
+--     the right edge of a wide strip (e.g. -7680 after an 8-column
+--     strip) stays at -7680 when the strip shrinks to 2 columns, so
+--     EVERY column lands off-screen (reproduced live: both ws1 windows
+--     committed at x<0, screen empty, spawns invisible — user reported
+--     "spawning a column still doesn't focus it / ribbon never moves").
+--     FIX: clamp_shift() — after every hook arrange, view_shift is
+--     clamped into the set of offsets that keep at least one tiled
+--     column FULLY visible. Geometry-only (never reads layout_info's
+--     focus field), so pointer-driven arranges cannot oscillate (the
+--     v4.3 class stays structurally impossible). The clamped value is
+--     persisted, so the state heals on the very arrange that would have
+--     shown the empty screen.
+--
+--   v4.5 fixes — MOUSE-TRAVERSAL OSCILLATION (root cause found 2026-12-06):
+--     The v4.3 follow-focus shift derived the ribbon offset from
+--     layout_info's focus field INSIDE the hook. Two compositor facts
+--     make that unsafe (both verified live):
+--       1. zl.focus_direction() updates layout_info's focus field
+--          SYNCHRONOUSLY (keyboard-driven focus changes are fresh the
+--          instant the call returns).
+--       2. The arrange that calls the hook fires ASYNCHRONOUSLY and
+--          coalesced, so d.focus at arrange time can be any recent
+--          focus value — with follow_mouse="focus" a pointer move
+--          focuses the window under the pointer, the shift moves that
+--          window off-screen, the next pointer event refocuses another
+--          window, and every lagging arrange commits yet another shift:
+--          a self-sustaining oscillation (ribbon jumped ±2560px per
+--          pointer move; reproduced with the shift enabled, gone with
+--          it disabled — which is why earlier A/B tests "passed" while
+--          the follow_focus flag happened to be false).
+--     FIX: the ribbon offset is now STATEFUL — view_shift[ws_id], a
+--     per-workspace persistent number that the hook merely APPLIES. It
+--     is written in exactly one place: M.scroll_to_focus(), which
+--     init.lua's focus-direction binds call right after
+--     zl.focus_direction(), when the focus field is guaranteed fresh.
+--     Pointer-driven focus changes therefore cannot move the ribbon at
+--     all (every arrange commits the same geometry), while keybind
+--     scrolling stays deterministic. Mouse traversal between columns is
+--     stable by construction.
 --
 --   v4.2 fixes — CROSS-WORKSPACE CONTAMINATION (verified live 2026-12-05):
 --     * STATE WIPE BUG: prune_state() used to drop every pairing entry
@@ -109,6 +153,63 @@
 
 local M = { mode = "hook" } -- "hook" | "tabs"
 
+-- v4.5: STATEFUL ribbon offset per workspace (the scrolling "camera").
+-- Committed strip x of every window = baseline_pos + view_shift[ws].
+-- Written ONLY by M.scroll_to_focus() (keybind-driven); the hook only
+-- applies it. See the v4.5 header notes for why deriving the offset
+-- from layout_info's focus field inside the hook oscillates.
+local view_shift = {}
+
+-- v4.6: SPAWN FOLLOW. Newly spawned tiled windows append to the strip's
+-- right end; if the camera is scrolled away from the right edge they land
+-- off-screen and NOTHING moved (the ribbon only scrolled on keybinds —
+-- users perceived "the new column never gets focused / camera never
+-- moves"). note_arrivals() detects windows that appeared on the focused
+-- workspace since the last arrange and the hook commits the shift that
+-- brings the newest arrival into view. Event-driven and one-shot per
+-- arrival: pointer-driven focus changes never ADD windows, so there is
+-- no feedback loop (the v4.3 oscillation was focus-driven, this is not).
+local known_addrs = {} -- ws_id -> { [addr] = true }
+
+-- Returns the address of the newest window that appeared on this ws since
+-- the previous arrange (nil if none / first sighting). First sighting of
+-- a workspace only SEEDS the set (no scroll) so a config reload does not
+-- make the ribbon jump.
+local function note_arrivals(ws, list)
+    local seen = known_addrs[ws]
+    if not seen then
+        seen = {}
+        for _, w in ipairs(list) do seen[w.a] = true end
+        known_addrs[ws] = seen
+        return nil
+    end
+    local present = {}
+    for _, w in ipairs(list) do present[w.a] = true end
+    for a in pairs(seen) do
+        if not present[a] then seen[a] = nil end
+    end
+    local newest
+    for _, w in ipairs(list) do
+        if not seen[w.a] then seen[w.a] = true; newest = w.a end
+    end
+    return newest
+end
+
+-- v4.4-DBG: hook-call trace (ring buffer, last 64) for live debugging.
+-- Read with: zoolanderctl eval 'return _G.zl_split.hook_trace()'
+local hook_trace = {}
+local function trace_hook(msg)
+    hook_trace[#hook_trace + 1] = msg
+    while #hook_trace > 64 do table.remove(hook_trace, 1) end
+end
+function M.hook_trace()
+    return (#hook_trace == 0) and "(empty)" or table.concat(hook_trace, "\n")
+end
+function M.hook_trace_clear()
+    hook_trace = {}
+    return true
+end
+
 local L = zl.MOD_LOGO
 
 -- Address-keyed state (stable across index shifts)
@@ -154,7 +255,14 @@ local function parse()
         w.hidden = chunk:find('"hidden":true', 1, true) ~= nil
         w.tab_group = tonumber(chunk:match('"tab":%s*{"group":(%d+)'))
         d.wins[#d.wins + 1] = w
-        if w.w then width_cache[w.a] = w.w end
+        -- v4.6b: a JUST-SPAWNED window reports geom width 0 in the
+        -- spawn's arrange (it has not been sized yet). Caching that 0
+        -- poisons strip_positions (zero-width slot -> spawn-follow
+        -- shift math puts the new column off-screen — reproduced live
+        -- 2026-12-06: "spawn-follow: reveal win=40 ax=6400 aw=0").
+        -- Only cache real widths; a missing entry falls back to the
+        -- median width everywhere downstream.
+        if w.w and w.w > 0 then width_cache[w.a] = w.w end
         pos = st + 5
     end
     return d
@@ -217,7 +325,8 @@ local function strip_positions(list, area_w)
     local pair_done = {} -- addr -> true once the pair's slot is counted
     for i = 1, #list do
         local win = list[i]
-        local cw = width_cache[win.a] or fallback_width()
+        local cw = width_cache[win.a]
+        if not cw or cw <= 0 then cw = fallback_width() end
         if role_of[win.a] then
             local partner = partner_of[win.a]
             if not pair_done[win.a] and not pair_done[partner] then
@@ -253,6 +362,39 @@ local function strip_positions(list, area_w)
     return pos, slotw
 end
 
+-- v4.7 SAFETY NET: clamp a ribbon offset into the set of values that keep
+-- at least one tiled column FULLY visible on screen. A window at baseline
+-- strip-x p with width cw is fully visible iff shift in [-p, width-p-cw];
+-- the union over all windows is computed by sort+merge (n is tiny). Pure
+-- geometry — never reads layout_info's focus field, so pointer-driven
+-- arranges cannot create the v4.3 feedback loop.
+local function clamp_shift(shift, pos, slotw, list, width)
+    local iv = {}
+    for _, win in ipairs(list) do
+        local p, cw = pos[win.a], slotw[win.a]
+        if p and cw and cw > 0 and cw <= width then
+            local lo, hi = -p, width - p - cw
+            if lo <= hi then iv[#iv + 1] = { lo, hi } end
+        end
+    end
+    if #iv == 0 then return shift end
+    table.sort(iv, function(a, b) return a[1] < b[1] end)
+    local m = { iv[1] }
+    for i = 2, #iv do
+        local last = m[#m]
+        if iv[i][1] <= last[2] then
+            if iv[i][2] > last[2] then last[2] = iv[i][2] end
+        else
+            m[#m + 1] = iv[i]
+        end
+    end
+    for _, r in ipairs(m) do
+        if shift < r[1] then return r[1] end
+        if shift <= r[2] then return shift end
+    end
+    return m[#m][2]
+end
+
 -- Forward declaration: the hook heals dangling pairs via prune_state(),
 -- which is defined further down (it needs parse(), defined above it).
 local prune_state
@@ -279,40 +421,68 @@ hook = function(index, count, width, height)
     for _, w in ipairs(d.wins) do
         if not w.floating then focused_tiles = focused_tiles + 1 end
     end
-    if count ~= focused_tiles then return nil end
+    hook_seq = (hook_seq or 0) + 1
+    trace_hook(string.format("hook #%d idx=%d count=%d w=%s h=%s focus=%s ws=%s tiles=%d",
+        hook_seq, index, count, tostring(width), tostring(height),
+        tostring(d.focus), tostring(d.ws_id), focused_tiles))
+    if count ~= focused_tiles then
+        trace_hook("  -> count-guard bail")
+        return nil
+    end
     local list = tiled_order(d)
     local w = list[index + 1]
     if not w then return nil end
     -- v4: the hook places EVERY window's x (contiguous strip, pairs share
     -- a slot). Widths stay built-in (nil) so width_presets keep working.
     local pos, slotw = strip_positions(list, width)
-    -- v4.3 FOLLOW-FOCUS: the built-in Scrolling layout reflows the ribbon
-    -- in world space so the focused window stays on screen; a custom hook
-    -- layout gets no camera (zl.layout("reveal") is "unavailable" here),
-    -- so the hook must emulate it: if the focused window's slot lies
-    -- outside the visible area [0, width), shift the WHOLE strip by a
-    -- constant so focus is brought back into view. Uniform shift keeps the
-    -- strip contiguous (no gaps, no overlaps) and stable: once focus is
-    -- visible the shift is zero on subsequent arranges.
-    local fa = d.focus
-    if fa and pos[fa] then
-        local fx = pos[fa]
-        local fw = slotw[fa] or width
-        local shift = 0
-        if fx < 0 then
-            shift = -fx
-        elseif fx + fw > width then
-            shift = width - fw - fx
+    -- v4.6 SPAWN FOLLOW: commit the shift that reveals a newly spawned
+    -- window BEFORE the offset is applied below, so this very arrange
+    -- already shows it.
+    local arrival = note_arrivals(d.ws_id or 0, list)
+    if arrival then
+        local ax, aw = pos[arrival], slotw[arrival]
+        if not aw or aw <= 0 then aw = width end
+        if ax then
+            local shift0 = view_shift[d.ws_id or 0] or 0
+            local committed = ax + shift0
+            if committed < 0 then
+                shift0 = -ax
+            elseif committed + aw > width then
+                shift0 = width - aw - ax
+            end
+            view_shift[d.ws_id or 0] = shift0
+            trace_hook(string.format("  -> spawn-follow: reveal win=%d ax=%s aw=%s width=%s shift0=%s committed=%s", arrival, tostring(ax), tostring(aw), tostring(width), tostring(shift0), tostring(committed)))
         end
-        if shift ~= 0 then
-            for addr, p in pairs(pos) do pos[addr] = p + shift end
-        end
+    end
+    -- v4.5 FOLLOW-FOCUS (STATEFUL): apply the persistent per-workspace
+    -- ribbon offset. The offset changes ONLY in M.scroll_to_focus()
+    -- (called by the keybind focus-direction binds); the hook never
+    -- derives geometry from layout_info's focus field, so pointer-driven
+    -- focus changes cannot move the ribbon — the v4.3 oscillation loop
+    -- is structurally impossible. A custom hook layout gets no built-in
+    -- camera (zl.layout("reveal")/"pan" are "unavailable" here —
+    -- verified live), so this stateful offset IS the camera.
+    local shift = view_shift[d.ws_id or 0] or 0
+    -- v4.7 SAFETY NET: never leave the workspace showing an empty screen.
+    -- Clamp the camera into the range where at least one column is fully
+    -- visible and PERSIST the clamped value, so a stale camera (e.g. left
+    -- over from a wider strip after mass-closing) heals on this very
+    -- arrange instead of parking every column off-screen.
+    local clamped = clamp_shift(shift, pos, slotw, list, width)
+    if clamped ~= shift then
+        trace_hook(string.format("  -> clamp: shift %s -> %s (count=%d)", tostring(shift), tostring(clamped), count))
+        view_shift[d.ws_id or 0] = clamped
+        shift = clamped
+    end
+    if shift ~= 0 then
+        for addr in pairs(pos) do pos[addr] = pos[addr] + shift end
     end
     local x = pos[w.a]
     if not x then return nil end
     local role = role_of[w.a]
     if not role then
         -- Unpaired window: hook-controlled x only; y/w/h built-in.
+        trace_hook(string.format("  -> ret idx=%d win=%d x=%s", index, w.a, tostring(x)))
         return x, nil, nil, nil
     end
     -- Paired window: 50/50 vertical split at the shared slot x.
@@ -376,6 +546,40 @@ local function rearrange()
     -- full-height geometry — the first arrange ran with the stale pair state.
     if prune_state() then pcall(zl.set_layout, hook) end
 end
+
+-- v4.5: deterministic keybind-driven ribbon scroll — the ONLY writer of
+-- view_shift. init.lua's focus-direction binds (Super+arrows) call this
+-- right after zl.focus_direction(): layout_info's focus field is fresh at
+-- that point (focus_direction updates it synchronously — verified live),
+-- so the ribbon offset is derived from the TRUE new focus and shifted by
+-- the minimum that brings it into the visible area [0, area_w). Mouse-
+-- driven focus changes (follow_mouse) never call this, so pointer
+-- traversal cannot move the ribbon.
+function M.scroll_to_focus()
+    local d = parse()
+    if not d then return false end
+    local ws = d.ws_id
+    if not ws then return false end
+    local shift = view_shift[ws] or 0
+    local fa = d.focus
+    if fa and fa ~= 0 then
+        local pos, slotw = strip_positions(tiled_order(d), d.area_w)
+        local fx = pos[fa]
+        if fx then
+            local fw = slotw[fa] or d.area_w
+            local committed = fx + shift
+            if committed < 0 then
+                shift = -fx
+            elseif committed + fw > d.area_w then
+                shift = d.area_w - fw - fx
+            end
+        end
+    end
+    view_shift[ws] = shift
+    rearrange()
+    return true
+end
+
 
 -- --------------------------------------------------------------------------
 -- Consume / eject
@@ -581,6 +785,7 @@ M.hook = hook
 M.rearrange = rearrange
 M.parse = parse
 M.find_win = find_win
+M.view_shift = view_shift -- live ribbon-offset table (ws_id -> shift)
 
 -- v4.2 diagnostic: per-workspace live address counts (prune scoping)
 function M.ws_live()

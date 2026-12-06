@@ -59,5 +59,17 @@ Notes:
 - Moving one half of a stack to another workspace dissolves the stack on both sides cleanly (v4.2b dangling-pair fix).
 - New windows spawn to the RIGHT of existing columns, matching built-in scrolling behaviour (v4.3 mirror fix — the Scrolling layout's index 0 is its rightmost column).
 - Closing one half of a stack dissolves the surviving half back to full height immediately (v4.3 hook-level prune).
-- The ribbon camera follows the focused column in every direction: the split hook shifts the strip when the focused slot is off-screen (v4.3 follow-focus), and the focus-direction binds run a synchronous geometry heal after `zl.focus_direction()` (v4.4), so focus-left and focus-right are symmetric.
+- The ribbon camera is a stateful per-workspace offset (`view_shift`), written only by keybind-driven focus moves (v4.5) — mouse traversal between columns never moves the ribbon, so the v4.3 oscillation is gone by construction.
+- Newly spawned columns always appear on-screen and take keyboard focus: the hook detects arrivals and scrolls the ribbon to reveal them in the same arrange (v4.6 spawn-follow), and a geometry-only clamp guarantees at least one column is fully visible after every arrange (v4.7 empty-screen safety net).
 - Source + headless regression suite: `zoolander-prototype/` in the bionic workspace (`python3 test_harness.py`, all checks green).
+
+## Stacked Columns (Super+P / Super+, / Super+.)
+
+Tab-style column stacking (module: `stack_columns.lua`, native tab groups):
+
+- `Super+P` — tag the focused column as a stackable anchor (toggle). Multiple stacks per workspace.
+- `Super+,` — push the focused column into the nearest tagged stack (best-effort `zl.move_column` chaining toward the anchor, then native `group_join`).
+- `Super+.` — eject the shown (front) column from its stack; ejecting the last member clears the anchor's tag.
+- `Super+Up/Down` — flip through the focused window's stack (context-aware: only when the focused window is a tab-group member; otherwise normal focus-direction behaviour).
+- Max 2 windows per stack; tags are pruned per workspace when their window closes or leaves.
+- Deliberately separate state from Split Columns (Super+[ / Super+]) — the two systems never share state.

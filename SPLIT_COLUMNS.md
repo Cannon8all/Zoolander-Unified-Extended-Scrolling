@@ -1,10 +1,10 @@
-# Zoolander custom column-split — Super+[ consume / Super+] eject (v4.4)
+# Zoolander custom column-split — Super+[ consume / Super+] eject (v4.7)
 
 A custom layout feature for the Zoolander Wayland compositor that splits a column
 in the built-in Scrolling layout so **2 windows share one column at 50/50 height**,
 plus a native tab-group mode. Implemented in a single module: `split_columns.lua`.
 
-## Status: working — v4.4 (verified live on DP-1, 2026-12-05; headless suite green)
+## Status: working — v4.7 (verified live on DP-1, 2026-12-06)
 
 Installed in `~/.config/zoolander/split_columns.lua` (this directory is the source of
 truth — keep them identical with `diff`). The last line of `~/.config/zoolander/init.lua`
@@ -172,6 +172,57 @@ Live verification (DP-1 ws1): focus-left and focus-right symmetric, focus always
 on-screen; consume/eject both directions, pair shares x at 50/50 heights; A B → B A cycle
 reverses; spawn rightmost with camera following; cross-workspace isolation; 0 overlapping
 pairs on every check. Headless suite: 48 checks, all pass.
+
+## v4.5 – v4.7 — stateful ribbon camera, spawn-follow, empty-screen clamp (verified live on DP-1, 2026-12-06)
+
+Three bugs found while debugging live mouse-traversal and spawn behaviour; all fixed and
+re-verified on DP-1 / workspace 1.
+
+### v4.5 — mouse-traversal oscillation (stateful `view_shift`)
+
+The v4.3 follow-focus shift derived the ribbon offset from `layout_info`'s focus field
+*inside the layout hook*. Compositor arranges are async and coalesced, and with
+`follow_mouse="focus"` a pointer move focuses the window under the pointer, the shift
+moves it off-screen, the next pointer event refocuses another window, and every lagging
+arrange commits yet another shift: a self-sustaining oscillation (ribbon jumped ±2560px
+per pointer move).
+
+**Fix:** the ribbon offset is now *stateful* — `view_shift[ws_id]`, a per-workspace
+persistent number the hook merely applies. Its only writer is `M.scroll_to_focus()`,
+called from `init.lua`'s focus-direction binds right after `zl.focus_direction()`
+(which updates the focus field synchronously — verified). Pointer-driven focus changes
+can never move the ribbon, so mouse traversal between columns is stable by construction.
+
+### v4.6 / v4.6b — spawned columns landing off-screen
+
+Two compounding bugs made newly spawned columns appear "not focused" (they *were*
+focused by the compositor — they just landed off-screen with the ribbon not moving):
+
+- **Zero-width cache poisoning:** during a spawn's arrange, `parse()` sees the
+  just-spawned window with geom width 0 and cached it, so the spawn-follow shift math
+  placed the new column exactly off-screen. Fix: only cache widths `> 0`; fall back to
+  the median known width otherwise.
+- **No spawn-follow:** the ribbon only scrolled on keybinds. Fix: the hook detects newly
+  appeared window addresses per workspace (`note_arrivals`) and commits a one-shot
+  `view_shift` revealing the newest arrival *in that very arrange*. It is event-driven
+  (windows being added), not focus-driven, so it is structurally immune to the v4.3
+  oscillation class. First sighting of a workspace only seeds (no scroll) so a config
+  reload does not jump the ribbon.
+
+### v4.7 — empty-workspace state (camera parked off the strip)
+
+`view_shift` is re-anchored on keybinds and spawns but never when windows *close*: a
+camera parked at the right edge of a wide strip (e.g. -7680 after an 8-column strip)
+stays put when the strip shrinks, leaving every column off-screen (reproduced live:
+both windows committed at x<0, screen empty).
+
+**Fix:** `clamp_shift()` — after every hook arrange, `view_shift` is clamped (and
+persisted) into the set of offsets that keep at least one tiled column fully visible
+(valid shift range per window is `[-p, width-p-cw]`; intervals are sort-merged). Pure
+geometry — never reads the focus field — so the oscillation class stays impossible.
+The empty-workspace state is now impossible by construction, regardless of
+spawn/close/scroll order. Verified live with a poisoned `view_shift[1] = -99999`:
+the hook clamped it back into the valid range and the column snapped on-screen.
 
 ## Known limitations
 
