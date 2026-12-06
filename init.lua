@@ -79,14 +79,14 @@ zl.set_overview({ axis = "vertical", rail = "top", scale = 0.75 })
 -- --------------------------------------------------------------------------
 zl.set_animations_enabled(true)
 zl.set_animation_leaf("workspaces", { enabled = true, duration = 300, easing = "ease_out_cubic", style = "slide top" })
-zl.set_animation_leaf("windows_in", { enabled = true, duration = 150, easing = "ease_out_cubic", style = "slide" })
-zl.set_animation_leaf("windows_out", { enabled = true, duration = 120, easing = "ease_out_cubic", style = "slide" })
-zl.set_animation_leaf("windows_move", { enabled = true, duration = 120, easing = "linear" })
-zl.set_animation_leaf("fade", { enabled = true, duration = 100, easing = "ease_out_cubic" })
-zl.set_animation_leaf("layers", { enabled = true, duration = 200, easing = "ease_out_cubic", style = "slide" })
-zl.set_animation_leaf("camera", { enabled = true, duration = 200, easing = "ease_out_cubic" })
-zl.set_animation_leaf("layout", { enabled = true, duration = 50, easing = "ease_out_cubic" })
-zl.set_animation_leaf("windows_minimize", { enabled = true, duration = 200, easing = "ease_out_cubic", style = "minimize" })
+zl.set_animation_leaf("windows_in", { enabled = true, duration = 225, easing = "ease_out_cubic", style = "slide" })
+zl.set_animation_leaf("windows_out", { enabled = true, duration = 180, easing = "ease_out_cubic", style = "slide" })
+zl.set_animation_leaf("windows_move", { enabled = true, duration = 180, easing = "linear" })
+zl.set_animation_leaf("fade", { enabled = true, duration = 150, easing = "ease_out_cubic" })
+zl.set_animation_leaf("layers", { enabled = true, duration = 300, easing = "ease_out_cubic", style = "slide" })
+zl.set_animation_leaf("camera", { enabled = true, duration = 300, easing = "ease_out_cubic" })
+zl.set_animation_leaf("layout", { enabled = true, duration = 75, easing = "ease_out_cubic" })
+zl.set_animation_leaf("windows_minimize", { enabled = true, duration = 300, easing = "ease_out_cubic", style = "minimize" })
 
 -- --------------------------------------------------------------------------
 -- Layer rules
