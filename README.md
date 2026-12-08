@@ -26,7 +26,8 @@ A unified single-file Zoolander window manager configuration built around the **
 
 - `Super+Q` close, `Super+V` float, `Super+Ctrl+F` fullscreen
 - `Super+arrows` focus direction, `Super+Shift+arrows` focus adjacent monitor
-- Super-drag to move windows, Super-right-drag to resize
+- Super-drag to move windows
+- Steam games (`steam_app_*`) auto-fullscreen and get the `game` content type (VRR / low-latency path); `steamwebhelper` and gamescope float
 
 ## Apps & Tools
 
@@ -39,7 +40,7 @@ A unified single-file Zoolander window manager configuration built around the **
 ## Media & System
 
 - `XF86AudioPlay/Stop/Prev/Next` — playback controls
-- Volume and brightness OSD keys
+- Volume and brightness OSD keys — also active while the session is locked
 - `Print` / `Ctrl+Print` / `Shift+Print` / `Ctrl+Shift+Print` — screenshots to clipboard + dated file in `~/Pictures/Screenshots/`
 
 ## Split Columns (Super+[ / Super+])
@@ -73,3 +74,10 @@ Tab-style column stacking (module: `stack_columns.lua`, native tab groups):
 - `Super+Up/Down` — flip through the focused window's stack (context-aware: only when the focused window is a tab-group member; otherwise normal focus-direction behaviour).
 - Max 2 windows per stack; tags are pruned per workspace when their window closes or leaves.
 - Deliberately separate state from Split Columns (Super+[ / Super+]) — the two systems never share state.
+
+## Native tab-group helper (`tab_groups.lua`, optional)
+
+- An alternative consume/expel implementation using Zoolander's native tab groups. **Not loaded by `init.lua`** — kept in the repo for reference.
+- `Super+[` / `Super+]` are reserved exclusively for Split Columns; the tab-group module no longer binds them. Zoolander runs *every* bind that matches a key combination, so loading both modules with overlapping binds would double-fire.
+- If you prefer native tab groups over Split Columns, remove the `split_columns.lua` require from `init.lua` first, then restore the module's `[` / `]` binds.
+- Remaining binds (Super+Alt+Left/Right, cycle tabs) don't clash with the loaded modules.

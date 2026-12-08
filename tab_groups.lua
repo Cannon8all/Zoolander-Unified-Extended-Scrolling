@@ -1,9 +1,11 @@
 -- tab_groups.lua — native tab-group consume/expel (zero assumptions)
 --
---   Super+[  CONSUME: join the tab group of the neighbour to the left.
---            Founds a group if the neighbour has none (max 16 tabs).
---   Super+]  EJECT: remove the focused window from its group, back to
---            being its own tile / its own Scrolling column.
+-- NOTE: Super+[ and Super+] are reserved for split_columns.lua — the binds
+--       that used them here were removed so the two modules can never
+--       double-fire (Zoolander runs ALL binds that match a combination).
+--       If you want native tab groups instead of split_columns, comment
+--       out the split_columns binds first, then restore these.
+--
 --   Super+Alt+Left/Right  step through the tabs of the current group.
 --
 -- These are documented layout actions; they work in scrolling, dwindle,
@@ -20,14 +22,6 @@ local L = zl.MOD_LOGO
 
 -- Title bar above each group. Off by default; set false if you dislike it.
 zl.set_tab_bar(true)
-
-zl.bind(L, string.byte("["), function()
-    return zl.layout("group_join", "left")
-end)
-
-zl.bind(L, string.byte("]"), function()
-    return zl.layout("group_remove")
-end)
 
 zl.bind(L + zl.MOD_ALT, zl.KEY_LEFT, function()
     return zl.layout("group_cycle", -1)
