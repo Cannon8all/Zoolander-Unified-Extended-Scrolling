@@ -89,6 +89,15 @@ zl.set_animation_leaf("layout", { enabled = true, duration = 75, easing = "ease_
 zl.set_animation_leaf("windows_minimize", { enabled = true, duration = 300, easing = "ease_out_cubic", style = "minimize" })
 
 -- --------------------------------------------------------------------------
+-- Effects
+-- --------------------------------------------------------------------------
+-- Wobbly windows: jelly deformation while dragging (tiles included), spring
+-- back on release. on_snap adds a wobble when a window is maximized,
+-- restored, un-fullscreened, edge-snapped or re-tiled — the keyboard-driven
+-- equivalents of a move, since pointer-trail wobble needs a real drag.
+zl.set_wobbly({ enabled = true, spring = 8, friction = 3, on_snap = true })
+
+-- --------------------------------------------------------------------------
 -- Layer rules
 -- --------------------------------------------------------------------------
 local no_anim = {
@@ -228,6 +237,10 @@ zl.bind_mouse(L, 272, function() return zl.begin_move() end, { description = "Mo
 -- Hot corners (outer corners only)
 zl.bind_hot_corner(0, zl.CORNER_TOP_LEFT, function() return zl.toggle_overview() end, { description = "Overview (hot corner)" })
 zl.bind_hot_corner(0, zl.CORNER_TOP_RIGHT, function() return zl.toggle_overview() end, { description = "Overview (hot corner)" })
+
+-- Effects (wobbly windows, see Effects section above)
+bind("SUPER + SHIFT + W", "Toggle Wobbly Windows", function() return zl.toggle_wobbly() end)
+bind("SUPER + J", "Wobble Focused Window", function() return zl.wobble() end)
 
 -- Core
 bind("SUPER + Return", "Terminal", function() return zl.exec_command("otter-term") end)

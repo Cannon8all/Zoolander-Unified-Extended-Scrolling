@@ -29,6 +29,13 @@ A unified single-file Zoolander window manager configuration built around the **
 - Super-drag to move windows
 - Steam games (`steam_app_*`) auto-fullscreen and get the `game` content type (VRR / low-latency path); `steamwebhelper` and gamescope float
 
+## Effects
+
+- Wobbly windows on (`spring = 8`, `friction = 3`): windows deform like jelly while dragged — tiles included — and spring back on release; only the drawing deforms, clicks land normally
+- `Super+Shift+W` toggles wobbly windows; `Super+J` wobbles the focused window on demand
+- `on_snap = true`: windows also wobble when maximized, restored, un-fullscreened, edge-snapped or re-tiled — the keyboard-driven equivalents of a move, since the trailing wobble itself needs a real pointer drag
+- Fullscreen windows, `no_animation` windows, docks and menus never wobble; reduced motion disables the effect
+
 ## Apps & Tools
 
 - `Super+Return` terminal, `Super+Space` launcher, `Super+B` Firefox
