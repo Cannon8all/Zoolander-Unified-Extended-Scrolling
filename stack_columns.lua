@@ -113,7 +113,11 @@ local function parse()
         w.floating = chunk:find('"floating":true', 1, true) ~= nil
         w.minimized = chunk:find('"minimized":true', 1, true) ~= nil
         w.hidden = chunk:find('"hidden":true', 1, true) ~= nil
-        w.tab_group = tonumber(chunk:match('"tab":%s*{"group":(%d+)'))
+        w.title = chunk:match('"title":"([^"]*)"')
+        -- v0.2.10: key-order-insensitive tab pattern. The old one only
+        -- matched when "group" was the tab object's FIRST key; a
+        -- serializer reorder would silently zero every tab_group.
+        w.tab_group = tonumber(chunk:match('"tab":%s*{[^{}]-"group":%s*(%d+)'))
         -- v0.2: the tab field is { group, order, front } (docs: layouts.md
         -- layout_info table). "front" marks the tab that is DRAWN — the one
         -- the user sees as "the shown column". Keyboard focus can disagree
@@ -124,6 +128,10 @@ local function parse()
         d.wins[#d.wins + 1] = w
         pos = st + 5
     end
+    -- v0.2.10: layout_info reports "truncated":true when windows were
+    -- left out to fit the size limit. Capture it so prune() can skip
+    -- snapshots that would otherwise look like mass closures.
+    d.truncated = s:find('"truncated":true', 1, true) ~= nil
     return d
 end
 
@@ -172,6 +180,10 @@ end
 local function prune()
     local d = parse()
     if not d then return end
+    -- v0.2.10: a truncated snapshot omits live windows; pruning against
+    -- it would delete valid tags. Skip the round entirely (old state is
+    -- left intact) — the next complete snapshot prunes correctly.
+    if d.truncated then return end
     local ws = d.ws_id
     if not ws then return end
     local old = live_on_ws[ws] or {}
@@ -266,6 +278,12 @@ function M.tag()
     if not d then return false end
     local fw = find_focus(d)
     if not fw then return false end
+    -- v0.2.10: stacks are columns; a floating window is never one, and
+    -- prune() would drop its tag on the next pass anyway.
+    if fw.floating then
+        osd("Floating windows cannot be stack anchors")
+        return false
+    end
     local ws = d.ws_id
     tagged[ws] = tagged[ws] or {}
     if tagged[ws][fw.a] then
@@ -339,7 +357,14 @@ function M.push()
     -- Best-effort: bring the focused column next to the anchor so the
     -- native neighbour-based group_join lands in the TAGGED stack.
     chain_to_anchor(fw.a, anchor, dir, #tiled(d))
-    zl.layout("group_join", dir)
+    -- v0.2.10: surface a refused join (docs: layout actions answer
+    -- done / no_target / unavailable — e.g. the 16-tab cap). Warn only
+    -- on an explicit non-done answer; a nil answer is treated as success
+    -- so an undocumented return can never break the push.
+    local joined = zl.layout("group_join", dir)
+    if joined ~= nil and joined ~= "done" then
+        osd("Stack join refused (" .. tostring(joined) .. ")")
+    end
     -- v0.2.7: VERIFIED COMPOSITOR LIMIT (six live probes): a new tab
     -- group is always drawn in the HEAD (leftmost) slot of the strip,
     -- and a lone stacked column always sits there. Nothing relocates a
@@ -348,34 +373,55 @@ function M.push()
     -- move_window_direction pulls the window OUT of the group. So the
     -- stack forms on the LEFT no matter where the anchor was tagged.
     -- The compositor also makes the window focused at join time the
-    -- FRONT tab; cycle tabs so the tagged ANCHOR is what the stack
-    -- shows, at least the tagged window is the visible tab.
+    -- FRONT tab; cycle tabs so the tagged ANCHOR is what the stack shows.
     local d2 = parse()
     if d2 then
-        local gid, members
-        for _, w in ipairs(d2.wins) do
-            if w.tab_group then
-                gid = w.tab_group
-                members = (members or 0) + 1
+        -- v0.2.10: resolve the group that actually CONTAINS the anchor
+        -- and count only its members. The old scan took the last grouped
+        -- window's id and counted across ALL groups, cycling the wrong
+        -- stack whenever a workspace held two or more. Fall back to the
+        -- pushed window's group if the anchor's tab field has not
+        -- propagated into this snapshot yet.
+        local function group_of(addr)
+            for _, w in ipairs(d2.wins) do
+                if w.a == addr and w.tab_group then
+                    local g, n = w.tab_group, 0
+                    for _, v in ipairs(d2.wins) do
+                        if v.tab_group == g and not v.floating then n = n + 1 end
+                    end
+                    return g, n
+                end
             end
+            return nil
         end
+        local gid, members = group_of(anchor)
+        if not gid then gid, members = group_of(fw.a) end
         if gid and members and members > 1 then
-            -- Cycle tabs until the front flag actually lands on the
-            -- anchor. The compositor commits tab switches over frames,
-            -- so wait for the front flag to CHANGE after each switch
-            -- (bounded) instead of firing blindly.
+            -- Cycle until the front tab IS the anchor, comparing by
+            -- window ADDRESS. front_member() returns a fresh table per
+            -- parse, so the old `f == anchor` (table vs number) and the
+            -- identity wait never matched: the loop always burned a full
+            -- cycle and wrapped PAST the anchor. Each switch is followed
+            -- by a bounded wait for the front flag to change, since the
+            -- compositor commits tab switches over frames.
             for _ = 1, members + 1 do
                 local dd = parse()
                 if not dd then break end
                 local f = front_member(dd, gid)
-                if f == anchor then break end
+                local fa = f and f.a
+                if fa == anchor then break end
                 zl.layout("tab", 1)
+                local before = fa
                 local tries = 0
                 repeat
                     dd = parse()
                     tries = tries + 1
-                until (dd and front_member(dd, gid) ~= f) or tries > 10
-                if dd and front_member(dd, gid) == f then break end
+                    local g = dd and front_member(dd, gid)
+                    fa = g and g.a
+                until (fa ~= nil and fa ~= before) or tries > 10
+                -- A switch that never landed means further tabs won't
+                -- help — stop instead of cycling blind.
+                if fa == before then break end
             end
             d2 = parse() or d2
         end
@@ -480,8 +526,13 @@ end
 -- left edge. focus_direction never wraps, so the two sweeps cover every
 -- column of the workspace.
 local function focus_on_member(addr)
+    -- v0.2.10: scale the sweep with the workspace's column count — the
+    -- fixed 12 could not reach a target on workspaces with more columns
+    -- (a tab group alone can hold 16 windows).
+    local d0 = parse()
+    local steps = d0 and (#tiled(d0) + 4) or 16
     for _, dir in ipairs({ "right", "left" }) do
-        for _ = 1, 12 do
+        for _ = 1, steps do
             local d = parse(); if not d then return false end
             if d.focus == addr then return true end
             zl.focus_direction(dir)
@@ -572,7 +623,9 @@ function M.eject()
         end
         if fr and d2.focus ~= fr.a then focus_on_member(fr.a) end
     end
-    osd("Ejected " .. tostring(ejected))
+    -- v0.2.10: name the window in the OSD when a title is known.
+    local ew = find_win_addr(d, ejected)
+    osd("Ejected " .. ((ew and ew.title and ew.title ~= "") and ew.title or tostring(ejected)))
     local t = tagged[d.ws_id]
     if t then
         -- Rule 1: the ejected window WAS the anchor -> its tag is gone.

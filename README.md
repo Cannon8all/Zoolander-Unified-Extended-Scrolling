@@ -62,7 +62,7 @@ A unified single-file Zoolander window manager configuration built around the **
 - `Super+Alt+\`` — toggle split mode between `hook` (true visible 50/50 stacks) and `tabs` (native tab groups, back tab hidden)
 - Max 2 windows per stack; stacking is per workspace and workspaces never interfere with each other
 - A stack occupies one column slot: no gaps, no overlaps; the consumed window matches its host's width
-- `Super+F` width toggle is a no-op on a stacked (paired) column — the split controls that column's geometry
+- `Super+F` width toggle still works on a stacked (paired) column — the stack's width follows `width_presets` like any column; the split only pins its x position and the 50/50 height division
 - Moving one half of a stack to another workspace, or closing one half, dissolves the stack on both sides cleanly
 - Newly spawned columns always appear on-screen and take keyboard focus
 - A config reload clears all stacks (they dissolve back to full-height columns)

@@ -253,7 +253,10 @@ local function parse()
         w.floating = chunk:find('"floating":true', 1, true) ~= nil
         w.minimized = chunk:find('"minimized":true', 1, true) ~= nil
         w.hidden = chunk:find('"hidden":true', 1, true) ~= nil
-        w.tab_group = tonumber(chunk:match('"tab":%s*{"group":(%d+)'))
+        -- key-order-insensitive: "group" need not be the tab object's
+        -- first key (a serializer reorder would otherwise silently zero
+        -- every tab_group and defeat the max-2 pairing check).
+        w.tab_group = tonumber(chunk:match('"tab":%s*{[^{}]-"group":%s*(%d+)'))
         d.wins[#d.wins + 1] = w
         -- v4.6b: a JUST-SPAWNED window reports geom width 0 in the
         -- spawn's arrange (it has not been sized yet). Caching that 0
@@ -377,7 +380,10 @@ local function clamp_shift(shift, pos, slotw, list, width)
             if lo <= hi then iv[#iv + 1] = { lo, hi } end
         end
     end
-    if #iv == 0 then return shift end
+    -- fix: every column wider than the screen means no fully-visible
+    -- shift exists — pin the ribbon at baseline (0) instead of keeping
+    -- an arbitrary stale offset.
+    if #iv == 0 then return 0 end
     table.sort(iv, function(a, b) return a[1] < b[1] end)
     local m = { iv[1] }
     for i = 2, #iv do
@@ -398,6 +404,10 @@ end
 -- Forward declaration: the hook heals dangling pairs via prune_state(),
 -- which is defined further down (it needs parse(), defined above it).
 local prune_state
+
+-- fix: was an accidental GLOBAL (`hook_seq = (hook_seq or 0) + 1` inside
+-- the hook leaked into _G); keep the arrange counter module-local.
+local hook_seq = 0
 
 local hook
 hook = function(index, count, width, height)
@@ -421,7 +431,7 @@ hook = function(index, count, width, height)
     for _, w in ipairs(d.wins) do
         if not w.floating then focused_tiles = focused_tiles + 1 end
     end
-    hook_seq = (hook_seq or 0) + 1
+    hook_seq = hook_seq + 1
     trace_hook(string.format("hook #%d idx=%d count=%d w=%s h=%s focus=%s ws=%s tiles=%d",
         hook_seq, index, count, tostring(width), tostring(height),
         tostring(d.focus), tostring(d.ws_id), focused_tiles))
@@ -451,7 +461,10 @@ hook = function(index, count, width, height)
                 shift0 = width - aw - ax
             end
             view_shift[d.ws_id or 0] = shift0
-            trace_hook(string.format("  -> spawn-follow: reveal win=%d ax=%s aw=%s width=%s shift0=%s committed=%s", arrival, tostring(ax), tostring(aw), tostring(width), tostring(shift0), tostring(committed)))
+            -- fix: report the POST-adjustment commit (ax + shift0); the
+            -- `committed` local above is the pre-adjustment value used
+            -- only for the two edge tests, so the old label misreported.
+            trace_hook(string.format("  -> spawn-follow: reveal win=%d ax=%s aw=%s width=%s shift0=%s committed=%s", arrival, tostring(ax), tostring(aw), tostring(width), tostring(shift0), tostring(ax + shift0)))
         end
     end
     -- v4.5 FOLLOW-FOCUS (STATEFUL): apply the persistent per-workspace
