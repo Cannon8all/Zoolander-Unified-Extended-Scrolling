@@ -12,10 +12,10 @@
 --   of columns can join one stack.
 --
 --   v0.2.9 eject acts ONLY on a stack that has focus (no nearest-group
---   fallback: Super+. on an unstacked column does nothing). After a
---   successful eject focus is swept onto the group's new front tab, so
---   repeated Super+. peels tabs one by one; when the last member leaves,
---   focus stays on the ejected column.
+--   fallback: Super+. on an unstacked column does nothing). Ejecting
+--   keeps focus ON the stack: swept onto the group's new front tab, so
+--   repeated Super+. peels tabs one by one; when the group shrinks to a
+--   lone column, focus lands on that survivor, not on the ejected column.
 --
 --   Columns stack on top of each other like tabs; one member shown at a
 --   time; Super+Up/Down flips through the stack (context-aware).
@@ -538,9 +538,11 @@ function M.eject()
         tostring(target.a), tostring(corrected), tostring(ejected)))
     local n = 0
     local other_tagged = nil
+    local mem = {}
     for _, w in ipairs(d.wins) do
         if w.tab_group == fw.tab_group and not w.floating then
             n = n + 1
+            mem[#mem + 1] = w.a
             if w.a ~= ejected then
                 local t = tagged[d.ws_id]
                 if t and t[w.a] then other_tagged = w.a end
@@ -551,19 +553,24 @@ function M.eject()
     -- v0.2.3: pull the ejected column out of the old stack slot so the
     -- picture matches the OSD ("Ejected N") at a glance.
     move_to_right_edge(ejected, #tiled(d))
-    -- v0.2.9: keep focus INSIDE the stack — sweep onto the new front tab so
-    -- the next Super+. peels it. When the group dissolved (last member),
-    -- focus stays on the ejected column and Super+. says "Not stacked".
+    -- v0.2.9: ejecting keeps focus ON the stack — sweep onto the group's
+    -- new front tab so the next Super+. peels it; when the group dissolved
+    -- to a lone column, focus lands on that survivor instead of being
+    -- dragged along with the ejected column to the right edge.
     local d2 = parse()
     if d2 then
-        local rem = nil
-        for _, w in ipairs(d2.wins) do
-            if w.tab_group == gid and not w.floating then rem = w end
+        local fr = front_member(d2, gid)
+        if not fr then
+            for _, a in ipairs(mem) do
+                if a ~= ejected then
+                    for _, w in ipairs(d2.wins) do
+                        if w.a == a then fr = w end
+                    end
+                    break
+                end
+            end
         end
-        if rem then
-            local fr = front_member(d2, gid)
-            if fr and d2.focus ~= fr.a then focus_on_member(fr.a) end
-        end
+        if fr and d2.focus ~= fr.a then focus_on_member(fr.a) end
     end
     osd("Ejected " .. tostring(ejected))
     local t = tagged[d.ws_id]
