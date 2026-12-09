@@ -96,8 +96,9 @@ zl.set_animation_leaf("windows_minimize", { enabled = true, duration = 300, easi
 -- restored, un-fullscreened, edge-snapped or re-tiled — the keyboard-driven
 -- equivalents of a move, since pointer-trail wobble needs a real drag.
 -- Gentle tuning: stiff spring + high friction + low stretch cap = a short,
--- subtle jiggle instead of the defaults' 4-5 swings.
-zl.set_wobbly({ enabled = true, spring = 16, friction = 7, max_stretch = 0.25, on_snap = true })
+-- subtle jiggle instead of the defaults' 4-5 swings. Maxed toward "barely
+-- there": stiffest spring, high friction, tight stretch cap.
+zl.set_wobbly({ enabled = true, spring = 20, friction = 9, max_stretch = 0.1, on_snap = true })
 
 -- --------------------------------------------------------------------------
 -- Layer rules

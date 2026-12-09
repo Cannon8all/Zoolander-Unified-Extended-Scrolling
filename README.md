@@ -31,7 +31,7 @@ A unified single-file Zoolander window manager configuration built around the **
 
 ## Effects
 
-- Wobbly windows on, gently tuned (`spring = 16`, `friction = 7`, `max_stretch = 0.25`): a short, subtle jiggle while dragged — tiles included — instead of the defaults' 4–5 swings; only the drawing deforms, clicks land normally
+- Wobbly windows on, tuned toward "barely there" (`spring = 20`, `friction = 9`, `max_stretch = 0.1`): a faint jiggle while dragged — tiles included — instead of the defaults' 4–5 swings; only the drawing deforms, clicks land normally
 - `Super+Shift+W` toggles wobbly windows; `Super+J` wobbles the focused window on demand
 - `on_snap = true`: windows also wobble when maximized, restored, un-fullscreened, edge-snapped or re-tiled — the keyboard-driven equivalents of a move, since the trailing wobble itself needs a real pointer drag
 - Fullscreen windows, `no_animation` windows, docks and menus never wobble; reduced motion disables the effect
