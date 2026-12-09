@@ -267,7 +267,16 @@ bind("SUPER + F", "Toggle Column Width", function()
     -- split_columns v4: the strip x positions are derived from cached
     -- column widths, which lag one arrange pass. A correction rearrange
     -- right after the width change re-derives the strip immediately.
-    if _G.zl_split and _G.zl_split.rearrange then _G.zl_split.rearrange() end
+    -- v4.8: route through scroll_to_focus so the camera follows the
+    -- focused column — widening a column can push it past the right edge
+    -- while the ribbon stays put; scroll_to_focus applies the minimum
+    -- shift that brings it fully visible (and runs that same correction
+    -- rearrange internally).
+    if _G.zl_split and _G.zl_split.scroll_to_focus then
+        _G.zl_split.scroll_to_focus()
+    elseif _G.zl_split and _G.zl_split.rearrange then
+        _G.zl_split.rearrange()
+    end
 end)
 bind("SUPER + V", "Float Window", function() return zl.toggle_floating() end)
 
@@ -374,7 +383,15 @@ bind("SUPER + SHIFT + CTRL + left", "Move Column to Monitor Left", function() re
 bind("SUPER + SHIFT + CTRL + right", "Move Column to Monitor Right", function() return split.move_column_to_monitor("right")() end)
 
 -- Column width toggle: 25% → 50% → 75% → 100%
-bind("SUPER + R", "Cycle Column Width", function() return zl.cycle_column_width("next") end)
+bind("SUPER + R", "Cycle Column Width", function()
+    local r = zl.cycle_column_width("next")
+    -- v4.8: same camera-follow as Super+F — a width change must not leave
+    -- the focused column parked off-screen.
+    if _G.zl_split and _G.zl_split.scroll_to_focus then
+        _G.zl_split.scroll_to_focus()
+    end
+    return r
+end)
 
 -- Media
 zl.bind(0, 0x1008ff13, function() return zl.exec_command("otter-osd volume-up 5") end, { description = "Volume Up", repeating = true, locked = true })

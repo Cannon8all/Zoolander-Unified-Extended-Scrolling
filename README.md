@@ -20,6 +20,7 @@ A unified single-file Zoolander window manager configuration built around the **
 - `Super+Scroll` cycle workspaces
 - `Super+F` toggle the focused column between 50% and 100% width
 - `Super+R` cycle the focused column's width preset (25% → 50% → 75% → 100%)
+- Width changes keep the camera on the focused column: after `Super+F`/`Super+R` the ribbon scrolls by the minimum needed to bring it fully into view (v4.8) — a widened column can no longer end up parked off-screen
 - `Super+Ctrl+grave` pull any windows stuck on unmapped workspaces back to the current one
 
 ## Window Management
