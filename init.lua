@@ -221,6 +221,7 @@ local named_keys = {
     delete = 0xff63,
     pgup = 0xff55,
     pgdn = 0xff56,
+    home = 0xff50,
 }
 local function bind(keys, description, action, options)
     local modifiers = 0
@@ -286,12 +287,25 @@ bind("SUPER + V", "Float Window", function() return zl.toggle_floating() end)
 bind("SUPER + Tab", "Overview", function() return zl.toggle_overview() end)
 
 -- Window switcher (Alt-Tab panel): live thumbnails of every window, one
--- tile each. Click a tile to jump straight to that window — the built-in
--- overview has no click-to-focus, this is the documented click-to-focus
--- picker. Hold Alt and keep tapping Tab to walk the list; releasing Alt
--- confirms. Scope stays at the default (all windows).
+-- tile each. Click a tile to jump straight to that window. Hold Alt and
+-- keep tapping Tab to walk the list; releasing Alt confirms. Scope stays
+-- at the default (all windows). Note: the built-in overview ALSO has
+-- click-to-focus — it only mis-hit while set_overview had scale < 1
+-- (fixed above; see the note there).
 bind("ALT + Tab", "Window Switcher Next", function() return zl.switch_windows("next") end, { repeating = true })
 bind("ALT + SHIFT + Tab", "Window Switcher Prev", function() return zl.switch_windows("prev") end, { repeating = true })
+
+-- Send the focused column to the leftmost slot of the strip. Pairs with
+-- overview/switcher clicks: clicking a window focuses it but does not
+-- reorder it; this slides its column all the way left. Bounded sweep —
+-- stop as soon as a swap no-ops (left end reached, or a lone tab group,
+-- where move_column is inert).
+bind("SUPER + HOME", "Column to Left Edge", function()
+    for _ = 1, 24 do
+        if not zl.move_column("left") then break end
+    end
+    return true
+end)
 
 -- Apps
 bind("SUPER + M", "System Monitor", function() return zl.exec_command("otter-monitor") end)

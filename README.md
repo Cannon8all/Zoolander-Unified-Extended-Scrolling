@@ -21,6 +21,7 @@ A unified single-file Zoolander window manager configuration built around the **
 - `Super+F` toggle the focused column between 50% and 100% width
 - `Super+R` cycle the focused column's width preset (25% → 50% → 75% → 100%)
 - Width changes keep the camera on the focused column: after `Super+F`/`Super+R` the ribbon scrolls by the minimum needed to bring it fully into view — a widened column can never end up parked off-screen
+- `Super+Home` sends the focused column to the leftmost slot — pairs with overview / switcher clicks: the click focuses the window, `Super+Home` slides it all the way left
 - `Super+Ctrl+grave` pull any windows stuck on unmapped workspaces back to the current one
 
 ## Window Management
@@ -43,7 +44,7 @@ A unified single-file Zoolander window manager configuration built around the **
 - `Super+Return` terminal, `Super+Space` launcher, `Super+B` Firefox
 - `Super+M` system monitor, `Super+Shift+F` file manager (Nemo)
 - `Super+Tab` overview, `Super+Alt+Tab` cycle focus regions
-- `Alt+Tab` / `Alt+Shift+Tab` window switcher — live thumbnails of every window; click a tile to jump straight to that window (the overview itself has no click-to-focus; use its wheel to scroll workspaces and drag to move windows between them)
+- `Alt+Tab` / `Alt+Shift+Tab` window switcher — live thumbnails of every window; click a tile to jump straight to that window (the overview also focuses on click; use its wheel to scroll workspaces and drag to move windows between them)
 - `Super+Alt+Return` layout primary action, `Super+Ctrl+Return` inspect window, `Super+Ctrl+Space` layout commands
 - `Super+Ctrl+H` toggle HDR, `Super+Ctrl+Escape` reload config, `Ctrl+Alt+Del` logout
 
