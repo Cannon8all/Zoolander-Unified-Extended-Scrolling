@@ -95,7 +95,9 @@ zl.set_animation_leaf("windows_minimize", { enabled = true, duration = 300, easi
 -- back on release. on_snap adds a wobble when a window is maximized,
 -- restored, un-fullscreened, edge-snapped or re-tiled — the keyboard-driven
 -- equivalents of a move, since pointer-trail wobble needs a real drag.
-zl.set_wobbly({ enabled = true, spring = 8, friction = 3, on_snap = true })
+-- Gentle tuning: stiff spring + high friction + low stretch cap = a short,
+-- subtle jiggle instead of the defaults' 4-5 swings.
+zl.set_wobbly({ enabled = true, spring = 16, friction = 7, max_stretch = 0.25, on_snap = true })
 
 -- --------------------------------------------------------------------------
 -- Layer rules
