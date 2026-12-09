@@ -35,7 +35,7 @@ A unified single-file Zoolander window manager configuration built around the **
 
 - Wobbly windows **off by default**, tuned toward "barely there": when enabled, a faint jiggle while dragged — tiles included — instead of the defaults' 4–5 swings; only the drawing deforms, clicks land normally
 - `Super+Shift+W` toggles wobbly windows (keeps the tuning above); `Super+J` wobbles the focused window on demand
-- Windows also wobble when maximized, restored, un-fullscreened, edge-snapped or re-tiled — the keyboard-driven equivalents of a move, since the trailing wobble itself needs a real pointer drag
+- Windows also wobble when maximized, restored, un-fullscreened, edge-snapped or re-tiled
 - Fullscreen windows, `no_animation` windows, docks and menus never wobble; reduced motion disables the effect
 
 ## Apps & Tools
@@ -68,8 +68,9 @@ A unified single-file Zoolander window manager configuration built around the **
 
 - `Super+P` — tag the focused column as a stackable anchor (toggle). Multiple stacks per workspace.
 - `Super+,` — push the focused column into the nearest tagged stack; the tagged anchor becomes the front (shown) tab of the stack
-- `Super+.` — eject the shown (front) column from its stack — only when the focused window is IN that stack. The ejected column moves to the right edge while focus stays on the stack — on its new front tab, or on the last surviving column if the stack shrank to one — so pressing `Super+.` again peels the next tab. Ejecting the last member clears the anchor's tag.
+- `Super+.` — eject the shown (front) column from its stack — only when the focused window is IN that stack. The ejected column moves to the right edge.
+- After an eject, focus stays on the stack — on its new front tab, or on the last surviving column if the stack shrank to one — so pressing `Super+.` again peels the next tab. Ejecting the last member clears the anchor's tag.
 - `Super+Up/Down` — flip through the focused window's stack (only when the focused window is in a stack; otherwise normal focus-direction behaviour)
 - A stack can hold as many windows as you push into it — up to 16 tabs (Zoolander's per-group cap). Tags are pruned per workspace when their window closes or leaves
-- The stack forms in the leftmost column slot of the ribbon wherever you tagged it — Zoolander draws new tab groups there; tagging decides which window the stack shows and what eject keeps
+- The stack forms in the leftmost column slot of the ribbon, wherever you tagged it — tagging decides which window the stack shows and what eject keeps
 - Kept deliberately separate from Split Columns: the two systems never share state
