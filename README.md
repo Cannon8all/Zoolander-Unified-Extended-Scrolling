@@ -68,7 +68,7 @@ A unified single-file Zoolander window manager configuration built around the **
 
 - `Super+P` — tag the focused column as a stackable anchor (toggle). Multiple stacks per workspace.
 - `Super+,` — push the focused column into the nearest tagged stack; the tagged anchor becomes the front (shown) tab of the stack
-- `Super+.` — eject the shown (front) column from its stack; the ejected column moves to the right edge of the workspace. Press again to peel the next tab off — it keeps working even when focus sits on the column you just ejected. Ejecting the last member clears the anchor's tag.
+- `Super+.` — eject the shown (front) column from its stack — only when the focused window is IN that stack. The ejected column moves to the right edge and focus lands on the stack's new front tab, so pressing `Super+.` again peels the next tab. Ejecting the last member clears the anchor's tag.
 - `Super+Up/Down` — flip through the focused window's stack (only when the focused window is in a stack; otherwise normal focus-direction behaviour)
 - A stack can hold as many windows as you push into it — up to 16 tabs (Zoolander's per-group cap). Tags are pruned per workspace when their window closes or leaves
 - The stack forms in the leftmost column slot of the ribbon wherever you tagged it — Zoolander draws new tab groups there; tagging decides which window the stack shows and what eject keeps
