@@ -118,7 +118,10 @@ local no_anim = {
 }
 for _, ns in ipairs(no_anim) do zl.add_layer_no_animation_rule(ns) end
 zl.add_layer_blur_rule("^(otter-polkit)$", 0.5)
-zl.add_layer_animation_rule("^(otter-notifications)$", "slide right")
+-- Namespace is singular ("otter-notification"), not the binary's plural name:
+-- the plural pattern never matched, so notifications fell through to the
+-- generic layers leaf (bare 300ms slide) instead of sliding in from the right.
+zl.add_layer_animation_rule("^(otter-notification)$", "slide right")
 zl.add_layer_animation_rule("^(otter-osd)$", "slide bottom")
 
 -- --------------------------------------------------------------------------
