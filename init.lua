@@ -100,7 +100,8 @@ zl.set_animation_leaf("windows_minimize", { enabled = true, duration = 300, easi
 -- Gentle tuning: stiff spring + high friction + low stretch cap = a short,
 -- subtle jiggle instead of the defaults' 4-5 swings. Maxed toward "barely
 -- there": stiffest spring, high friction, tight stretch cap.
-zl.set_wobbly({ enabled = true, spring = 20, friction = 9, max_stretch = 0.1, on_snap = true })
+-- Off by default; Super+Shift+W toggles it on with this tuning kept.
+zl.set_wobbly({ enabled = false, spring = 20, friction = 9, max_stretch = 0.1, on_snap = true })
 
 -- --------------------------------------------------------------------------
 -- Layer rules
