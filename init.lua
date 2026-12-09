@@ -282,6 +282,14 @@ bind("SUPER + V", "Float Window", function() return zl.toggle_floating() end)
 
 bind("SUPER + Tab", "Overview", function() return zl.toggle_overview() end)
 
+-- Window switcher (Alt-Tab panel): live thumbnails of every window, one
+-- tile each. Click a tile to jump straight to that window — the built-in
+-- overview has no click-to-focus, this is the documented click-to-focus
+-- picker. Hold Alt and keep tapping Tab to walk the list; releasing Alt
+-- confirms. Scope stays at the default (all windows).
+bind("ALT + Tab", "Window Switcher Next", function() return zl.switch_windows("next") end, { repeating = true })
+bind("ALT + SHIFT + Tab", "Window Switcher Prev", function() return zl.switch_windows("prev") end, { repeating = true })
+
 -- Apps
 bind("SUPER + M", "System Monitor", function() return zl.exec_command("otter-monitor") end)
 bind("SUPER + SHIFT + F", "Nemo Files", function() return zl.exec_command("nemo") end)
