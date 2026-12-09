@@ -23,7 +23,9 @@ zl.set_scrolling({
 -- Input
 -- --------------------------------------------------------------------------
 zl.set_keyboard({
-    repeat_rate = 50,
+    -- 10/s: tuned for the Super+Left/Right focus sweep (repeat-while-held);
+    -- 50/s blurred past whole columns. Typing repeat stays usable at 10/s.
+    repeat_rate = 10,
     repeat_delay = 300,
     numlock = true,
 })
@@ -293,7 +295,7 @@ local function heal_focus()
 end
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
     -- v4.6: hold Super+Left/Right to sweep focus across columns; the bind
-    -- re-fires at the keyboard repeat rate (repeat_delay=300, repeat_rate=50
+    -- re-fires at the keyboard repeat rate (repeat_delay=300, repeat_rate=10
     -- in set_keyboard above). Up/Down stay single-press (stack cycling).
     local opts = (dir == "left" or dir == "right") and { repeating = true } or nil
     bind("SUPER + " .. dir, "Focus " .. dir, function()
