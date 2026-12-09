@@ -8,6 +8,12 @@
 --   therefore form on the LEFT regardless of where the anchor was
 --   tagged; push() cycles tabs so the tagged ANCHOR is the front tab.
 --
+--   v0.2.8 no member cap in push (compositor cap is 16/group): any number
+--   of columns can join one stack. eject() falls back to the NEAREST tab
+--   group on the workspace when focus sits outside any group (right after
+--   an eject pulled focus onto the ejected column), so repeated Super+.
+--   peels tabs off one by one until the stack dissolves.
+--
 --   Columns stack on top of each other like tabs; one member shown at a
 --   time; Super+Up/Down flips through the stack (context-aware).
 --
@@ -467,6 +473,42 @@ move_column_to = function(addr, target_fn, want_grouped, steps)
     end
 end
 
+-- v0.2.8: nearest tab group on the workspace to a window (by column
+-- centre), nil when none. Lets eject() keep working when focus sits
+-- OUTSIDE any group (e.g. right after an eject pulled focus onto the
+-- ejected column), so repeated Super+. keeps peeling tabs off the stack.
+local function nearest_group(d, fw)
+    local fc = cx(fw)
+    local best, best_dist = nil, nil
+    for _, w in ipairs(d.wins) do
+        if w.tab_group and not w.floating then
+            local c = cx(w)
+            if c then
+                local dist = fc and math.abs(c - fc) or 0
+                if not best or (best_dist and dist < best_dist) then
+                    best, best_dist = w.tab_group, dist
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- Sweep focus onto a specific window (bounded): right edge first, then
+-- left edge. focus_direction never wraps, so the two sweeps cover every
+-- column of the workspace.
+local function focus_on_member(addr)
+    for _, dir in ipairs({ "right", "left" }) do
+        for _ = 1, 12 do
+            local d = parse(); if not d then return false end
+            if d.focus == addr then return true end
+            zl.focus_direction(dir)
+        end
+    end
+    local d = parse()
+    return d ~= nil and d.focus == addr
+end
+
 local function move_to_right_edge(addr, steps)
     move_column_to(addr, function(d)
         local m = 0
@@ -490,6 +532,22 @@ function M.eject()
     if not d then return false end
     local fw = find_focus(d)
     if not fw then return false end
+    if not fw.tab_group then
+        -- v0.2.8: focus may sit OUTSIDE any group — e.g. right after an eject
+        -- pulled focus onto the ejected column. Fall back to the nearest tab
+        -- group on this workspace and sweep focus onto its front tab, so
+        -- repeated Super+. keeps peeling tabs off the stack.
+        local gid = nearest_group(d, fw)
+        if not gid then
+            osd("Not stacked")
+            return false
+        end
+        local m = front_member(d, gid)
+        if m and m.a ~= d.focus and focus_on_member(m.a) then
+            d = parse() or d
+            fw = find_focus(d) or fw
+        end
+    end
     if not fw.tab_group then
         osd("Not stacked")
         return false
