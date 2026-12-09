@@ -297,12 +297,13 @@ bind("ALT + SHIFT + Tab", "Window Switcher Prev", function() return zl.switch_wi
 
 -- Send the focused column to the leftmost slot of the strip. Pairs with
 -- overview/switcher clicks: clicking a window focuses it but does not
--- reorder it; this slides its column all the way left. Bounded sweep —
--- stop as soon as a swap no-ops (left end reached, or a lone tab group,
--- where move_column is inert).
+-- reorder it; this slides its column all the way left. Same ensure-
+-- scrolling guard as the Super+Ctrl arrows, so it also works from a
+-- non-scrolling layout. Bounded sweep — stop as soon as a swap no-ops
+-- (left end reached, or a lone tab group, where move_column is inert).
 bind("SUPER + HOME", "Column to Left Edge", function()
     for _ = 1, 24 do
-        if not zl.move_column("left") then break end
+        if not split.move_column("left")() then break end
     end
     return true
 end)
