@@ -43,8 +43,9 @@ A unified single-file Zoolander window manager configuration built around the **
 
 - `Super+Return` terminal, `Super+Space` launcher, `Super+B` Firefox
 - `Super+M` system monitor, `Super+Shift+F` file manager (Nemo)
-- `Super+Tab` overview, `Super+Alt+Tab` cycle focus regions
-- `Alt+Tab` / `Alt+Shift+Tab` window switcher — live thumbnails of every window; click a tile to jump straight to that window (the overview also focuses on click; use its wheel to scroll workspaces and drag to move windows between them)
+- `Super+Tab` overview — click a window to focus it; drag a window to another workspace and it lands in the outlined slot on that ribbon. A same-workspace drag does nothing (not supported by the compositor) — reorder columns with `Super+Ctrl+arrows`, or slide the focused column to the leftmost slot with `Super+Home`
+- `Super+Alt+Tab` cycle focus regions
+- `Alt+Tab` / `Alt+Shift+Tab` window switcher — live thumbnails of every window; click a tile to jump straight to that window
 - `Super+Alt+Return` layout primary action, `Super+Ctrl+Return` inspect window, `Super+Ctrl+Space` layout commands
 - `Super+Ctrl+H` toggle HDR, `Super+Ctrl+Escape` reload config, `Ctrl+Alt+Del` logout
 
