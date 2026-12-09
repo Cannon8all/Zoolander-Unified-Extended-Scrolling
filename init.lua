@@ -74,7 +74,10 @@ zl.set_ssd({
 })
 zl.set_blur({ enabled = false })
 zl.set_dim({ inactive = false, strength = 0, special = 0, around = 0 })
-zl.set_overview({ axis = "vertical", rail = "top", scale = 0.75 })
+-- NOTE: do not set scale < 1 here — on zoolander 0.1.56 (Dec 8 build) scaled
+-- overview cards mis-hit: clicking a column no longer focuses it. Default
+-- scale (1) keeps click-to-focus working with the top rail.
+zl.set_overview({ axis = "vertical", rail = "top" })
 
 -- --------------------------------------------------------------------------
 -- Animations
