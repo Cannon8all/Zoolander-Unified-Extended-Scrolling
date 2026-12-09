@@ -482,8 +482,12 @@ function M.stack_dump()
             seen[w.tab_group] = true
             local parts = {}
             for _, m in ipairs(group_members(d, w.tab_group)) do
+                -- v0.2.2: also mark HIDDEN — the drawn (front) tab must be
+                -- the one that is NOT hidden. If (FRONT) and (HIDDEN) ever
+                -- disagree, the front flag is lying and eject targets wrong.
                 parts[#parts + 1] = m.a
                     .. (m.tab_front and "(FRONT)" or "")
+                    .. (m.hidden and "(HIDDEN)" or "")
                     .. (m.a == d.focus and "(FOCUS)" or "")
             end
             out[#out + 1] = "g" .. w.tab_group .. ": " .. table.concat(parts, " ")
