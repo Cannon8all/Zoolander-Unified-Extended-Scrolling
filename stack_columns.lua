@@ -358,30 +358,58 @@ end
 -- and the eject reads as "the top column was pulled out".
 -- move_column acts on the FOCUSED column; after group_remove focus stays on
 -- the ejected window, which this guards against. Progress-checked, bounded.
+-- v0.2.4/v0.2.5: poll budget steps+40 for the dissolve commit, then move
+-- only while strictly left of the rightmost column (move_column wraps at
+-- the edge; an even swap count used to return the column to its slot).
 local function move_to_right_edge(addr, steps)
-    local stuck = 0
-    for _ = 1, steps + 4 do
+    -- Sandboxed Lua has no clock, so the parse round-trips ARE the clock:
+    -- budget enough polls for the compositor to commit the group dissolve
+    -- (a tiny budget let stale parses eat every iteration and no move was
+    -- ever issued), then move with a progress check.
+    -- v0.2.5: on this compositor the move_column direction labels are the
+    -- OPPOSITE of the docs (from the left slot "right" returns false and
+    -- "left" moves the column toward the right edge). Discover empirically
+    -- which label actually increases the column's centre-x, then keep
+    -- using it while strictly left of the rightmost column.
+    local dir = nil
+    for _ = 1, steps + 40 do
         local d = parse()
         if not d then break end
         local w = find_win_addr(d, addr)
         if not w then break end
         if w.tab_group ~= nil then
-            -- compositor has not applied the remove yet: keep waiting (bounded)
-            stuck = 0
-        elseif d.focus == addr then
-            local before = cx(w)
-            pcall(zl.move_column, "right")
-            local d2 = parse()
-            local w2 = find_win_addr(d2, addr)
-            local after = w2 and cx(w2) or nil
-            if before ~= nil and after ~= nil and after == before then
-                stuck = stuck + 1
-                if stuck >= 2 then break end -- at the right edge (or stuck)
-            else
-                stuck = 0
-            end
-        else
+            -- compositor has not applied the remove yet: keep polling
+        elseif d.focus ~= addr then
             break -- focus is not on the ejected column: move nothing else
+        else
+            local target = 0
+            for _, t in ipairs(tiled(d)) do
+                local c = cx(t)
+                if c and c > target then target = c end
+            end
+            local here = cx(w)
+            if here == nil then break end -- geometry unknown: move nothing
+            if here >= target then break end -- already at the right edge
+            if dir == nil then
+                local before = here
+                pcall(zl.move_column, "right")
+                local w2 = find_win_addr(parse(), addr)
+                local after = w2 and cx(w2) or nil
+                if after ~= nil and after > before then
+                    dir = "right"
+                else
+                    pcall(zl.move_column, "left")
+                    local w3 = find_win_addr(parse(), addr)
+                    local after2 = w3 and cx(w3) or nil
+                    if after2 ~= nil and after2 > before then
+                        dir = "left"
+                    else
+                        break -- neither label moves it: stop
+                    end
+                end
+            else
+                pcall(zl.move_column, dir)
+            end
         end
     end
 end
