@@ -26,6 +26,7 @@ A unified single-file Zoolander window manager configuration built around the **
 
 - `Super+Q` close, `Super+V` float, `Super+Ctrl+F` fullscreen
 - `Super+arrows` focus direction, `Super+Shift+arrows` focus adjacent monitor
+- Holding `Super+Left`/`Super+Right` sweeps focus across columns (repeat-while-held; starts after the 300 ms key repeat delay, then 50 steps/s)
 - Super-drag to move windows
 - Steam games (`steam_app_*`) auto-fullscreen and get the `game` content type (VRR / low-latency path); `steamwebhelper` and gamescope float
 

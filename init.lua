@@ -292,6 +292,10 @@ local function heal_focus()
     end
 end
 for _, dir in ipairs({ "left", "right", "up", "down" }) do
+    -- v4.6: hold Super+Left/Right to sweep focus across columns; the bind
+    -- re-fires at the keyboard repeat rate (repeat_delay=300, repeat_rate=50
+    -- in set_keyboard above). Up/Down stay single-press (stack cycling).
+    local opts = (dir == "left" or dir == "right") and { repeating = true } or nil
     bind("SUPER + " .. dir, "Focus " .. dir, function()
         -- Stacking (stack_columns.lua): Super+Up/Down are context-aware —
         -- when the focused window is a tab-group member they flip through
@@ -306,7 +310,7 @@ for _, dir in ipairs({ "left", "right", "up", "down" }) do
         local r = zl.focus_direction(dir)
         heal_focus()
         return r
-    end)
+    end, opts)
 end
 
 
