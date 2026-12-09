@@ -1,5 +1,13 @@
 -- stack_columns.lua — tab-style column stacking (prototype v0.1)
 --
+--   v0.2.7 compositor limit (verified live, six probes): a new tab group
+--   is always drawn in the HEAD (leftmost) slot of the Scrolling strip,
+--   and a lone stacked column cannot be relocated (move_column no-ops
+--   without a neighbour, move_column_to_monitor refuses the same output,
+--   move_window_direction pulls the window out of the group). Stacks
+--   therefore form on the LEFT regardless of where the anchor was
+--   tagged; push() cycles tabs so the tagged ANCHOR is the front tab.
+--
 --   Columns stack on top of each other like tabs; one member shown at a
 --   time; Super+Up/Down flips through the stack (context-aware).
 --
@@ -62,6 +70,7 @@ local live_on_ws = {}  -- ws_id -> { [addr] = true }  (pruning, v4.2 pattern)
 -- debugging without guesswork. Read with:
 --   zoolanderctl eval 'return _G.zl_stack.trace()'
 local trace_log = {}
+local move_column_to -- forward decl (v0.2.6): push() uses it, defined below
 local function trace(msg)
     trace_log[#trace_log + 1] = msg
     while #trace_log > 24 do table.remove(trace_log, 1) end
@@ -322,6 +331,47 @@ function M.push()
     -- native neighbour-based group_join lands in the TAGGED stack.
     chain_to_anchor(fw.a, anchor, dir, #tiled(d))
     zl.layout("group_join", dir)
+    -- v0.2.7: VERIFIED COMPOSITOR LIMIT (six live probes): a new tab
+    -- group is always drawn in the HEAD (leftmost) slot of the strip,
+    -- and a lone stacked column always sits there. Nothing relocates a
+    -- grouped column: move_column is a no-op without a neighbour,
+    -- move_column_to_monitor refuses the same output, and
+    -- move_window_direction pulls the window OUT of the group. So the
+    -- stack forms on the LEFT no matter where the anchor was tagged.
+    -- The compositor also makes the window focused at join time the
+    -- FRONT tab; cycle tabs so the tagged ANCHOR is what the stack
+    -- shows, at least the tagged window is the visible tab.
+    local d2 = parse()
+    if d2 then
+        local gid, members
+        for _, w in ipairs(d2.wins) do
+            if w.tab_group then
+                gid = w.tab_group
+                members = (members or 0) + 1
+            end
+        end
+        if gid and members and members > 1 then
+            -- Cycle tabs until the front flag actually lands on the
+            -- anchor. The compositor commits tab switches over frames,
+            -- so wait for the front flag to CHANGE after each switch
+            -- (bounded) instead of firing blindly.
+            for _ = 1, members + 1 do
+                local dd = parse()
+                if not dd then break end
+                local f = front_member(dd, gid)
+                if f == anchor then break end
+                zl.layout("tab", 1)
+                local tries = 0
+                repeat
+                    dd = parse()
+                    tries = tries + 1
+                until (dd and front_member(dd, gid) ~= f) or tries > 10
+                if dd and front_member(dd, gid) == f then break end
+            end
+            d2 = parse() or d2
+        end
+    end
+    trace("push: post-join dir=" .. tostring(dir) .. " " .. M.stack_dump())
     return true
 end
 
@@ -361,57 +411,71 @@ end
 -- v0.2.4/v0.2.5: poll budget steps+40 for the dissolve commit, then move
 -- only while strictly left of the rightmost column (move_column wraps at
 -- the edge; an even swap count used to return the column to its slot).
-local function move_to_right_edge(addr, steps)
-    -- Sandboxed Lua has no clock, so the parse round-trips ARE the clock:
-    -- budget enough polls for the compositor to commit the group dissolve
-    -- (a tiny budget let stale parses eat every iteration and no move was
-    -- ever issued), then move with a progress check.
-    -- v0.2.5: on this compositor the move_column direction labels are the
-    -- OPPOSITE of the docs (from the left slot "right" returns false and
-    -- "left" moves the column toward the right edge). Discover empirically
-    -- which label actually increases the column's centre-x, then keep
-    -- using it while strictly left of the rightmost column.
-    local dir = nil
+-- v0.2.6: generic column mover. On this compositor the move_column
+-- direction labels are the OPPOSITE of the docs (from the left slot
+-- "right" is a no-op returning false, "left" moves toward the right
+-- edge), so the label that increases / decreases centre-x is discovered
+-- empirically on first use. Sandboxed Lua has no clock, so the parse
+-- round-trips ARE the clock: steps+40 polls cover the compositor commit
+-- of the join (want_grouped=true) or dissolve (want_grouped=false).
+-- target_fn(d) returns the centre-x the column must sit at.
+move_column_to = function(addr, target_fn, want_grouped, steps)
+    local inc, dec = nil, nil -- discovered: inc increases centre-x
     for _ = 1, steps + 40 do
         local d = parse()
         if not d then break end
         local w = find_win_addr(d, addr)
         if not w then break end
-        if w.tab_group ~= nil then
-            -- compositor has not applied the remove yet: keep polling
+        local grouped = (w.tab_group ~= nil)
+        if want_grouped ~= grouped then
+            -- compositor has not committed the join/dissolve yet: poll
         elseif d.focus ~= addr then
-            break -- focus is not on the ejected column: move nothing else
+            break -- focus is not on the column we want to move
         else
-            local target = 0
-            for _, t in ipairs(tiled(d)) do
-                local c = cx(t)
-                if c and c > target then target = c end
-            end
+            local target = target_fn(d)
             local here = cx(w)
-            if here == nil then break end -- geometry unknown: move nothing
-            if here >= target then break end -- already at the right edge
-            if dir == nil then
+            if here == nil or target == nil then break end
+            local diff = here - target
+            if diff < 0 then diff = -diff end
+            if diff <= 2 then break end -- arrived
+            if inc == nil then
+                -- discover which label moves which way (probe = one move)
                 local before = here
                 pcall(zl.move_column, "right")
                 local w2 = find_win_addr(parse(), addr)
                 local after = w2 and cx(w2) or nil
-                if after ~= nil and after > before then
-                    dir = "right"
+                if after ~= nil and after > before + 2 then
+                    inc, dec = "right", "left"
+                elseif after ~= nil and after < before - 2 then
+                    inc, dec = "left", "right"
                 else
                     pcall(zl.move_column, "left")
                     local w3 = find_win_addr(parse(), addr)
                     local after2 = w3 and cx(w3) or nil
-                    if after2 ~= nil and after2 > before then
-                        dir = "left"
+                    if after2 ~= nil and after2 > before + 2 then
+                        inc, dec = "left", "right"
+                    elseif after2 ~= nil and after2 < before - 2 then
+                        inc, dec = "right", "left"
                     else
                         break -- neither label moves it: stop
                     end
                 end
             else
-                pcall(zl.move_column, dir)
+                pcall(zl.move_column, (here < target) and inc or dec)
             end
         end
     end
+end
+
+local function move_to_right_edge(addr, steps)
+    move_column_to(addr, function(d)
+        local m = 0
+        for _, t in ipairs(tiled(d)) do
+            local c = cx(t)
+            if c and c > m then m = c end
+        end
+        return m
+    end, false, steps)
 end
 
 -- Super+.: eject the SHOWN column from its tab group. v0.2: the target is

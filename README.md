@@ -78,7 +78,8 @@ Notes:
 Tab-style column stacking (module: `stack_columns.lua`, native tab groups):
 
 - `Super+P` — tag the focused column as a stackable anchor (toggle). Multiple stacks per workspace.
-- `Super+,` — push the focused column into the nearest tagged stack (best-effort `zl.move_column` chaining toward the anchor, then native `group_join`).
+- `Super+,` — push the focused column into the nearest tagged stack (best-effort `zl.move_column` chaining toward the anchor, then native `group_join`). After joining, the module cycles tabs so the tagged ANCHOR is the front (shown) tab of the stack.
+- Compositor limit (verified live, v0.2.7): a new tab group is always drawn in the HEAD (leftmost) column slot of the Scrolling strip, and a lone stacked column cannot be relocated (`move_column` no-ops without a neighbour, `move_column_to_monitor` refuses the same output, `move_window_direction` pulls the window out of the group). The stack therefore forms on the LEFT no matter which column was tagged; tagging still decides which window the stack shows (front tab) and what eject keeps.
 - `Super+.` — eject the shown (front) column from its stack; ejecting the last member clears the anchor's tag. The ejected column is then pulled to the right edge of the workspace so the stack slot visibly keeps the remaining stack — the picture now matches the "Ejected N" OSD at a glance (v0.2.3; before, the remaining member slid into the old slot and the eject read as "the wrong column left").
 - `Super+Up/Down` — flip through the focused window's stack (context-aware: only when the focused window is a tab-group member; otherwise normal focus-direction behaviour).
 - Max 2 windows per stack; tags are pruned per workspace when their window closes or leaves.
