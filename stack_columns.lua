@@ -349,6 +349,43 @@ local function focus_via_cycle(addr, max_steps)
     return (d ~= nil and d.focus == addr) or false
 end
 
+-- v0.2.3: after group_remove, the compositor may leave the ejected column
+-- sitting in the old stack slot while the REMAINING member slides into it —
+-- visually that reads as "the wrong column was ejected" (the report this
+-- fixes; verified live: targeting was always correct, the post-eject
+-- picture just told the opposite story). Send the ejected column to the
+-- right edge so the stack slot visibly belongs to the stack that remains
+-- and the eject reads as "the top column was pulled out".
+-- move_column acts on the FOCUSED column; after group_remove focus stays on
+-- the ejected window, which this guards against. Progress-checked, bounded.
+local function move_to_right_edge(addr, steps)
+    local stuck = 0
+    for _ = 1, steps + 4 do
+        local d = parse()
+        if not d then break end
+        local w = find_win_addr(d, addr)
+        if not w then break end
+        if w.tab_group ~= nil then
+            -- compositor has not applied the remove yet: keep waiting (bounded)
+            stuck = 0
+        elseif d.focus == addr then
+            local before = cx(w)
+            pcall(zl.move_column, "right")
+            local d2 = parse()
+            local w2 = find_win_addr(d2, addr)
+            local after = w2 and cx(w2) or nil
+            if before ~= nil and after ~= nil and after == before then
+                stuck = stuck + 1
+                if stuck >= 2 then break end -- at the right edge (or stuck)
+            else
+                stuck = 0
+            end
+        else
+            break -- focus is not on the ejected column: move nothing else
+        end
+    end
+end
+
 -- Super+.: eject the SHOWN column from its tab group. v0.2: the target is
 -- the FRONT tab (what the user sees), not whatever keyboard focus lags on:
 -- focus is corrected onto the front tab first (best effort via tab cycling),
@@ -390,6 +427,9 @@ function M.eject()
         end
     end
     zl.layout("group_remove")
+    -- v0.2.3: pull the ejected column out of the old stack slot so the
+    -- picture matches the OSD ("Ejected N") at a glance.
+    move_to_right_edge(ejected, #tiled(d))
     osd("Ejected " .. tostring(ejected))
     local t = tagged[d.ws_id]
     if t then

@@ -79,7 +79,7 @@ Tab-style column stacking (module: `stack_columns.lua`, native tab groups):
 
 - `Super+P` — tag the focused column as a stackable anchor (toggle). Multiple stacks per workspace.
 - `Super+,` — push the focused column into the nearest tagged stack (best-effort `zl.move_column` chaining toward the anchor, then native `group_join`).
-- `Super+.` — eject the shown (front) column from its stack; ejecting the last member clears the anchor's tag.
+- `Super+.` — eject the shown (front) column from its stack; ejecting the last member clears the anchor's tag. The ejected column is then pulled to the right edge of the workspace so the stack slot visibly keeps the remaining stack — the picture now matches the "Ejected N" OSD at a glance (v0.2.3; before, the remaining member slid into the old slot and the eject read as "the wrong column left").
 - `Super+Up/Down` — flip through the focused window's stack (context-aware: only when the focused window is a tab-group member; otherwise normal focus-direction behaviour).
 - Max 2 windows per stack; tags are pruned per workspace when their window closes or leaves.
 - Deliberately separate state from Split Columns (Super+[ / Super+]) — the two systems never share state.
