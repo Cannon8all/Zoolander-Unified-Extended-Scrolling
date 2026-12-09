@@ -95,6 +95,30 @@ function zl.move_column(dir)
     return false
 end
 
+-- No-float enforcement test hooks. toggle_floating records every call and
+-- (unless _model.toggle_pending simulates an async landing) flips the
+-- focused window's floating state in the model, like the real compositor.
+-- get_windows returns the _model.ext_windows table Python populates (the
+-- app_id/title source the enforcement's title-join reads).
+_toggle_calls = 0
+function zl.toggle_floating()
+    _toggle_calls = _toggle_calls + 1
+    if _model.toggle_pending then return true end
+    for _, w in ipairs(_model.wins) do
+        if w.a == _model.focus then
+            w.floating = not w.floating
+            return true
+        end
+    end
+    return false
+end
+function zl.get_windows() return _model.ext_windows or {} end
+function land_toggle()
+    for _, w in ipairs(_model.wins) do
+        if w.a == _model.focus then w.floating = false end
+    end
+end
+
 -- Simulates the compositor committing the layout hook's geometry back into
 -- the model (the real compositor does this every arrange), so diagnostics
 -- like M.debug() see consistent committed geometry.
@@ -118,6 +142,7 @@ function zl.layout_info()
         local s = '{"a":' .. w.a
             .. ',"geom":[' .. (w.x or 0) .. ',' .. (w.y or 0) .. ','
             .. w.w .. ',' .. w.h .. ']'
+        if w.title then s = s .. ',"title":"' .. tostring(w.title) .. '"' end
         if w.floating then s = s .. ',"floating":true' end
         if w.minimized then s = s .. ',"minimized":true' end
         if w.hidden then s = s .. ',"hidden":true' end
@@ -430,6 +455,96 @@ def main() -> int:
     split4.rearrange()
     state = split4.state()
     failures += not check("x-ws: surviving half dissolved after partner left", (("301" not in state) and ("302" not in state)), True)
+
+    print("== split_columns.lua (no-float enforcement) ==")
+    rt6 = new_runtime()
+    load(rt6, "split_columns.lua")
+    split6 = rt6.execute("return _G.zl_split")
+    rt6.execute('_G.zl_float_exempt = { apps = {"^(gamescope)$"}, titles = {"^(Sharing)$"} }')
+
+    def stray_setup(rt, stray_w, stray_title, ext):
+        """One tiled window (a=901, x=0 w=960) + one focused floating stray
+        (a=902) at the given width/title; ext = Lua literal for ext_windows."""
+        set_workspace(rt, [960], focus=0, wsid=9)
+        rt.execute(
+            '_model.wins[#_model.wins+1] = {a=902,x=960,y=0,w=' + str(stray_w) +
+            ',h=1080,floating=true,minimized=false,hidden=false,title="' + stray_title +
+            '"}; _model.focus = 902; _model.ext_windows = ' + ext +
+            '; _model.toggle_pending = false; _toggle_calls = 0'
+        )
+
+    # E1. A stray floater (focused, partial size, non-exempt title) is tiled
+    #     on the next arrange, exactly once; the rest of the burst is blocked.
+    stray_setup(rt6, 480, "Stray",
+                '{ {app_id="firefox", title="Stray", floating=true, mapped=true} }')
+    call_hook(rt6, 0, 1, 1920, H)  # count=1 == focused_tiles=1 (901 tiled)
+    failures += not check("E1: stray toggled once", rt6.execute("return _toggle_calls"), 1)
+    failures += not check("E1: stray now tiled", rt6.execute("return _model.wins[2].floating"), False)
+    call_hook(rt6, 0, 2, 1920, H)  # second index of the same arrange burst
+    failures += not check("E1: no double-toggle in burst", rt6.execute("return _toggle_calls"), 1)
+
+    # E2. Async landing: the toggle is recorded but the state has not
+    #     committed yet -> the guard must prevent a second toggle.
+    stray_setup(rt6, 480, "Stray", '{}')
+    rt6.execute("_model.toggle_pending = true")
+    call_hook(rt6, 0, 1, 1920, H)
+    call_hook(rt6, 1, 1, 1920, H)  # burst, stray still reads floating
+    failures += not check("E2: guard blocks 2nd toggle while pending", rt6.execute("return _toggle_calls"), 1)
+    rt6.execute("_model.toggle_pending = false; land_toggle()")
+    call_hook(rt6, 0, 2, 1920, H)
+    failures += not check("E2: no toggle after landing", rt6.execute("return _toggle_calls"), 1)
+
+    # E3. Rule-exempt app (gamescope via the title->app_id join) stays floating.
+    stray_setup(rt6, 480, "Game",
+                '{ {app_id="gamescope", title="Game", floating=true, mapped=true} }')
+    call_hook(rt6, 0, 1, 1920, H)
+    failures += not check("E3: exempt app not toggled", rt6.execute("return _toggle_calls"), 0)
+    failures += not check("E3: exempt still floating", rt6.execute("return _model.wins[2].floating"), True)
+
+    # E4. Title-rule exemption ("Sharing") stays floating.
+    stray_setup(rt6, 480, "Sharing", '{}')
+    call_hook(rt6, 0, 1, 1920, H)
+    failures += not check("E4: title-rule exempt not toggled", rt6.execute("return _toggle_calls"), 0)
+
+    # E5. Maximized/fullscreen (geometry covers the monitor) is exempt.
+    stray_setup(rt6, 1920, "MaxWin", '{}')
+    rt6.execute('_model.wins[2].x = 0')  # now covers [0,0,1920,1080]
+    call_hook(rt6, 0, 1, 1920, H)
+    failures += not check("E5: maximized not toggled", rt6.execute("return _toggle_calls"), 0)
+
+    # E6. Super+V marked float stays floating; unmarks when tiled manually.
+    set_workspace(rt6, [960], focus=1, wsid=9)  # a=901 tiled, focused
+    rt6.execute("_model.ext_windows = {}; _toggle_calls = 0")
+    split6.toggle_floating_marked()  # float + mark (stub flips synchronously)
+    failures += not check("E6: manual float done", rt6.execute("return _model.wins[1].floating"), True)
+    before = rt6.execute("return _toggle_calls")  # 1 (the manual toggle)
+    call_hook(rt6, 0, 0, 1920, H)  # arrange; focused window is a marked floater
+    failures += not check("E6: marked floater not auto-tiled", rt6.execute("return _toggle_calls"), before)
+    split6.toggle_floating_marked()  # manual tile + unmark
+    failures += not check("E6: manual tile done", rt6.execute("return _model.wins[1].floating"), False)
+
+    # E7. Enforcement is OFF when init.lua has not published the exemption
+    #     list (standalone/test loads): a stray stays floating.
+    rt7 = new_runtime()
+    load(rt7, "split_columns.lua")  # no _G.zl_float_exempt published
+    stray_setup(rt7, 480, "Stray", '{}')
+    call_hook(rt7, 0, 1, 1920, H)
+    failures += not check("E7: no enforcement without exemption list", rt7.execute("return _toggle_calls"), 0)
+
+    # E8. count=0 hole: a workspace whose only window floats has zero tiled
+    #     windows, so the compositor never invokes the layout hook and hook
+    #     enforcement can't reach it. The rearrange() path (keybind /
+    #     config-reload) must still heal the focused stray.
+    set_workspace(rt6, [], focus=0, wsid=8)  # no tiled windows at all
+    rt6.execute(
+        '_model.wins[#_model.wins+1] = {a=801,x=960,y=0,w=480,h=1080,'
+        'floating=true,minimized=false,hidden=false,title="Stray"}; '
+        '_model.focus = 801; _model.ext_windows = {}; '
+        '_model.toggle_pending = false; _toggle_calls = 0'
+    )
+    split6.rearrange()
+    failures += not check("E8: rearrange heals 0-tile stray", rt6.execute("return _toggle_calls"), 1)
+    failures += not check("E8: stray tiled by rearrange", rt6.execute("return _model.wins[1].floating"), False)
 
     print("== tab_groups.lua (tabs mode) ==")
     rt2 = new_runtime()

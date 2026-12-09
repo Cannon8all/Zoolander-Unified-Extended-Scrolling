@@ -175,6 +175,19 @@ end
 zl.add_window_rule("title", "^(Sharing)$", { float = true })
 zl.add_window_rule("title", "^(gsr ui)$", { no_animation = true })
 
+-- No-float enforcement mirror: split_columns' layout hook auto-tiles any
+-- floating window that is NOT covered here (nor maximized/fullscreen, nor
+-- manually floated via Super+V). Every float=true rule above MUST appear
+-- in this list, or enforcement will fight the rule and tile the window.
+local float_exempt_apps = { "^(steamwebhelper)$", "^(gamescope)$", "^(faugus)$" }
+for _, r in ipairs(float_rules) do
+    float_exempt_apps[#float_exempt_apps + 1] = r.id
+end
+_G.zl_float_exempt = {
+    apps = float_exempt_apps,
+    titles = { "^(Sharing)$" },
+}
+
 -- --------------------------------------------------------------------------
 -- Environment variables
 -- --------------------------------------------------------------------------
@@ -282,7 +295,14 @@ bind("SUPER + F", "Toggle Column Width", function()
         _G.zl_split.rearrange()
     end
 end)
-bind("SUPER + V", "Float Window", function() return zl.toggle_floating() end)
+bind("SUPER + V", "Float Window", function()
+    -- Marked floats stay floating (exempt from the no-float enforcement in
+    -- split_columns); anything that floats without this mark is auto-tiled.
+    if _G.zl_split and _G.zl_split.toggle_floating_marked then
+        return _G.zl_split.toggle_floating_marked()
+    end
+    return zl.toggle_floating()
+end)
 
 bind("SUPER + Tab", "Overview", function() return zl.toggle_overview() end)
 

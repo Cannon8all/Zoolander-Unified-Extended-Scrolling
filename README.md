@@ -27,6 +27,7 @@ A unified single-file Zoolander window manager configuration built around the **
 ## Window Management
 
 - `Super+Q` close, `Super+V` float, `Super+Ctrl+F` fullscreen
+- Stray floaters are tiled back into a column automatically — windows stay floating only when a window rule exempts them (Steam, gamescope, launcher, settings, screenshot tools…), they are maximized/fullscreen, or you floated them with `Super+V` (which exempts them; press `Super+V` again to re-tile and clear the exemption)
 - `Super+arrows` focus direction, `Super+Shift+arrows` focus adjacent monitor
 - Holding `Super+Left`/`Super+Right` sweeps focus across columns (repeat-while-held; starts after the 300 ms key repeat delay, then 10 steps/s)
 - Super-drag to move windows

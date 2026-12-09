@@ -253,6 +253,9 @@ local function parse()
         w.floating = chunk:find('"floating":true', 1, true) ~= nil
         w.minimized = chunk:find('"minimized":true', 1, true) ~= nil
         w.hidden = chunk:find('"hidden":true', 1, true) ~= nil
+        -- title: only used by the no-float enforcement's title-join (see
+        -- is_rule_exempt below); no other code path reads it.
+        w.title = chunk:match('"title":"(.-)"')
         -- key-order-insensitive: "group" need not be the tab object's
         -- first key (a serializer reorder would otherwise silently zero
         -- every tab_group and defeat the max-2 pairing check).
@@ -409,6 +412,92 @@ local prune_state
 -- the hook leaked into _G); keep the arrange counter module-local.
 local hook_seq = 0
 
+-- ---------------------------------------------------------------------------
+-- NO-FLOAT ENFORCEMENT (directive 2026-12-09): a window must not float
+-- unless a window rule floats it, it is maximized/fullscreen (covers the
+-- monitor), or the user floated it manually via Super+V (marked in
+-- user_float_marks). Build 0.1.56's maximize->restore cycle can leave the
+-- window floating at tile width (animation race); the hook snaps such a
+-- stray back into a column on the next arrange. The hook fires once per
+-- tiled index per arrange, so enforce_guard stops one stray from being
+-- toggled twice inside a single arrange burst (a double toggle would put
+-- it back into floating).
+-- Enforcement stays completely off when init.lua has not published
+-- _G.zl_float_exempt (standalone/test loads), so the test harness is
+-- unaffected.
+-- ---------------------------------------------------------------------------
+local enforce_guard        -- focused addr already toggled this settle cycle
+local user_float_marks = {} -- addr -> true: manually floated via Super+V
+
+-- True when the focused window's title belongs to an app a window rule
+-- floats. layout_info carries no app_id and its numeric ids do not join
+-- with zl.get_windows()'s userdata addresses, so title is the only shared
+-- field: join the focused window's title against the floating windows
+-- get_windows() reports, and if any of them has an exempt app_id, treat
+-- the focused window as exempt too. Fail-safe on anything unverifiable
+-- (no title, get_windows error): report exempt, so enforcement never
+-- tiles a window on doubt.
+local function is_rule_exempt(fw)
+    local ex = _G.zl_float_exempt
+    if not ex then return true end
+    local t = fw.title
+    if not t or t == "" then return true end
+    for _, pat in ipairs(ex.titles or {}) do
+        if t:match(pat) then return true end
+    end
+    local ok, wins = pcall(zl.get_windows)
+    if not ok or type(wins) ~= "table" then return true end
+    for _, w in ipairs(wins) do
+        if w.mapped and w.floating and w.title == t and w.app_id then
+            for _, pat in ipairs(ex.apps or {}) do
+                if w.app_id:match(pat) then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- Shared no-float enforcement: snap the focused window back into a column
+-- when it floats without rule/maximize/Super+V justification. Called from
+-- the arrange hook (covers every workspace with >=1 tiled window) AND from
+-- rearrange() (covers keybind-driven and config-reload arranges, including
+-- workspaces that currently have zero tiled windows — the case where the
+-- compositor never invokes the layout hook at all, so hook enforcement
+-- cannot reach the stray).
+-- enforce_guard stops one stray from being toggled twice inside a single
+-- settle cycle (the hook fires once per tiled index per arrange); it clears
+-- when focus moves on or the toggled window is observed tiled again.
+local function enforce_no_float(d)
+    if enforce_guard then
+        if enforce_guard ~= d.focus then
+            enforce_guard = nil -- focus moved on: guard is stale
+        else
+            local _, gfw = find_win(d, d.focus)
+            if gfw and not gfw.floating then enforce_guard = nil end -- landed
+        end
+    end
+    if not enforce_guard and _G.zl_float_exempt then
+        local _, fw = find_win(d, d.focus)
+        if fw and fw.floating and not fw.minimized and not user_float_marks[d.focus] then
+            -- Maximized/fullscreen: geometry covers the whole monitor area.
+            local covers = fw.w and fw.h and fw.x and fw.y
+                and fw.w >= d.area_w and fw.h >= d.area_h
+                and fw.x <= d.area_x and fw.y <= d.area_y
+            if not covers and not is_rule_exempt(fw) then
+                trace_hook(string.format("  -> no-float: tiling stray floater a=%d title=%s",
+                    d.focus, tostring(fw.title)))
+                enforce_guard = d.focus
+                -- A failed/no-op toggle must NOT latch the guard, or one
+                -- transient failure deadlocks enforcement for this window
+                -- until the focus moves. Clear it and let the next trigger
+                -- retry.
+                local ok, res = pcall(zl.toggle_floating)
+                if not ok or not res then enforce_guard = nil end
+            end
+        end
+    end
+end
+
 local hook
 hook = function(index, count, width, height)
     if M.mode ~= "hook" then return nil end
@@ -439,6 +528,11 @@ hook = function(index, count, width, height)
         trace_hook("  -> count-guard bail")
         return nil
     end
+    -- NO-FLOAT ENFORCEMENT: snap the focused window back into a column if it
+    -- floats without rule/maximize/Super+V justification. Placed after the
+    -- count guard so it only ever acts on focused-workspace arranges, never
+    -- on a background workspace's.
+    enforce_no_float(d)
     local list = tiled_order(d)
     local w = list[index + 1]
     if not w then return nil end
@@ -550,6 +644,14 @@ prune_state = function()
 end
 
 local function rearrange()
+    -- No-float enforcement also runs here, not just in the hook: a workspace
+    -- whose only window floats has zero tiled windows, so the compositor
+    -- never invokes the layout hook and hook enforcement can't reach it.
+    -- Keybind-driven and config-reload arranges go through here, so a focused
+    -- stray on such a workspace heals on the next keypress or reload
+    -- (Super+V remains the manual escape hatch).
+    local d = parse()
+    if d then enforce_no_float(d) end
     -- Re-calling zl.set_layout with the function re-arranges the focused
     -- workspace immediately (verified live; zl.layout("center") is
     -- "unavailable" in Scrolling and does nothing).
@@ -746,6 +848,31 @@ zl.bind(L + zl.MOD_ALT, string.byte("`"), function() return M.toggle_mode() end,
 zl.on("startup", function() rearrange() end)
 zl.on("config_reloaded", function() rearrange() end)
 rearrange()
+
+-- Super+V entry point (init.lua's Float Window bind): toggles floating AND
+-- maintains the manual-float exemption. A window the user floats with this
+-- bind is marked so the no-float enforcement leaves it alone; toggling it
+-- back into a column clears the mark. Marks are keyed by layout address and
+-- live for the config run (a reload forgets them — re-float to re-exempt).
+function M.toggle_floating_marked()
+    local d = parse()
+    local fw
+    if d and d.focus and d.focus ~= 0 then
+        local _, w = find_win(d, d.focus)
+        fw = w
+    end
+    local was_floating = fw and fw.floating or false
+    local res = zl.toggle_floating()
+    if d and d.focus and d.focus ~= 0 then
+        if was_floating then
+            user_float_marks[d.focus] = nil  -- tiled manually -> un-exempt
+        else
+            user_float_marks[d.focus] = true -- floated manually -> exempt
+        end
+        enforce_guard = nil -- manual action: fresh slate for enforcement
+    end
+    return res
+end
 
 -- Diagnostic: pairing-table consistency + committed-geometry consistency.
 -- Reports "OK" or the first inconsistencies found.
