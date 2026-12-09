@@ -20,7 +20,7 @@ A unified single-file Zoolander window manager configuration built around the **
 - `Super+Scroll` cycle workspaces
 - `Super+F` toggle the focused column between 50% and 100% width
 - `Super+R` cycle the focused column's width preset (25% → 50% → 75% → 100%)
-- Width changes keep the camera on the focused column: after `Super+F`/`Super+R` the ribbon scrolls by the minimum needed to bring it fully into view (v4.8) — a widened column can no longer end up parked off-screen
+- Width changes keep the camera on the focused column: after `Super+F`/`Super+R` the ribbon scrolls by the minimum needed to bring it fully into view — a widened column can never end up parked off-screen
 - `Super+Ctrl+grave` pull any windows stuck on unmapped workspaces back to the current one
 
 ## Window Management
@@ -33,9 +33,9 @@ A unified single-file Zoolander window manager configuration built around the **
 
 ## Effects
 
-- Wobbly windows **off by default**, tuned toward "barely there" (`spring = 20`, `friction = 9`, `max_stretch = 0.1`): when enabled, a faint jiggle while dragged — tiles included — instead of the defaults' 4–5 swings; only the drawing deforms, clicks land normally
+- Wobbly windows **off by default**, tuned toward "barely there": when enabled, a faint jiggle while dragged — tiles included — instead of the defaults' 4–5 swings; only the drawing deforms, clicks land normally
 - `Super+Shift+W` toggles wobbly windows (keeps the tuning above); `Super+J` wobbles the focused window on demand
-- `on_snap = true`: windows also wobble when maximized, restored, un-fullscreened, edge-snapped or re-tiled — the keyboard-driven equivalents of a move, since the trailing wobble itself needs a real pointer drag
+- Windows also wobble when maximized, restored, un-fullscreened, edge-snapped or re-tiled — the keyboard-driven equivalents of a move, since the trailing wobble itself needs a real pointer drag
 - Fullscreen windows, `no_animation` windows, docks and menus never wobble; reduced motion disables the effect
 
 ## Apps & Tools
@@ -54,40 +54,22 @@ A unified single-file Zoolander window manager configuration built around the **
 
 ## Split Columns (Super+[ / Super+])
 
-Custom split-column behaviour on top of the scrolling layout (module: `split_columns.lua`):
-
 - `Super+]` — consume the column to the **right** of the focused window into a vertical 50/50 stack; when the focused window is already in a stack, eject it (swapping column order: A B → B A)
 - `Super+[` — same, mirrored to the **left**
-- Max 2 windows per stack; stacking is per workspace and workspaces never interfere with each other (v4.2)
-- A stack occupies one column slot: no gaps, no overlaps; the consumed window matches its host's width
 - `Super+Alt+\`` — toggle split mode between `hook` (true visible 50/50 stacks) and `tabs` (native tab groups, back tab hidden)
-
-Notes:
-
-- Pairing state is in-memory; a config reload clears it (all stacks dissolve back to full-height columns).
-- `Super+F` width toggle is a no-op on a stacked (paired) column by design — the split hook controls that column's geometry.
-- Moving one half of a stack to another workspace dissolves the stack on both sides cleanly (v4.2b dangling-pair fix).
-- New windows spawn to the RIGHT of existing columns, matching built-in scrolling behaviour (v4.3 mirror fix — the Scrolling layout's index 0 is its rightmost column).
-- Closing one half of a stack dissolves the surviving half back to full height immediately (v4.3 hook-level prune).
-- The ribbon camera is a stateful per-workspace offset (`view_shift`), written only by keybind-driven focus moves (v4.5) — mouse traversal between columns never moves the ribbon, so the v4.3 oscillation is gone by construction.
-- Newly spawned columns always appear on-screen and take keyboard focus: the hook detects arrivals and scrolls the ribbon to reveal them in the same arrange (v4.6 spawn-follow), and a geometry-only clamp guarantees at least one column is fully visible after every arrange (v4.7 empty-screen safety net).
-- Source + headless regression suite: `zoolander-prototype/` in the bionic workspace (`python3 test_harness.py`, all checks green).
+- Max 2 windows per stack; stacking is per workspace and workspaces never interfere with each other
+- A stack occupies one column slot: no gaps, no overlaps; the consumed window matches its host's width
+- `Super+F` width toggle is a no-op on a stacked (paired) column — the split controls that column's geometry
+- Moving one half of a stack to another workspace, or closing one half, dissolves the stack on both sides cleanly
+- Newly spawned columns always appear on-screen and take keyboard focus
+- A config reload clears all stacks (they dissolve back to full-height columns)
 
 ## Stacked Columns (Super+P / Super+, / Super+.)
 
-Tab-style column stacking (module: `stack_columns.lua`, native tab groups):
-
 - `Super+P` — tag the focused column as a stackable anchor (toggle). Multiple stacks per workspace.
-- `Super+,` — push the focused column into the nearest tagged stack (best-effort `zl.move_column` chaining toward the anchor, then native `group_join`). After joining, the module cycles tabs so the tagged ANCHOR is the front (shown) tab of the stack.
-- Compositor limit (verified live, v0.2.7): a new tab group is always drawn in the HEAD (leftmost) column slot of the Scrolling strip, and a lone stacked column cannot be relocated (`move_column` no-ops without a neighbour, `move_column_to_monitor` refuses the same output, `move_window_direction` pulls the window out of the group). The stack therefore forms on the LEFT no matter which column was tagged; tagging still decides which window the stack shows (front tab) and what eject keeps.
-- `Super+.` — eject the shown (front) column from its stack; ejecting the last member clears the anchor's tag. The ejected column is then pulled to the right edge of the workspace so the stack slot visibly keeps the remaining stack — the picture now matches the "Ejected N" OSD at a glance (v0.2.3; before, the remaining member slid into the old slot and the eject read as "the wrong column left").
-- `Super+Up/Down` — flip through the focused window's stack (context-aware: only when the focused window is a tab-group member; otherwise normal focus-direction behaviour).
-- Max 2 windows per stack; tags are pruned per workspace when their window closes or leaves.
-- Deliberately separate state from Split Columns (Super+[ / Super+]) — the two systems never share state.
-
-## Native tab-group helper (`tab_groups.lua`, optional)
-
-- An alternative consume/expel implementation using Zoolander's native tab groups. **Not loaded by `init.lua`** — kept in the repo for reference.
-- `Super+[` / `Super+]` are reserved exclusively for Split Columns; the tab-group module no longer binds them. Zoolander runs *every* bind that matches a key combination, so loading both modules with overlapping binds would double-fire.
-- If you prefer native tab groups over Split Columns, remove the `split_columns.lua` require from `init.lua` first, then restore the module's `[` / `]` binds.
-- Remaining binds (Super+Alt+Left/Right, cycle tabs) don't clash with the loaded modules.
+- `Super+,` — push the focused column into the nearest tagged stack; the tagged anchor becomes the front (shown) tab of the stack
+- `Super+.` — eject the shown (front) column from its stack; the ejected column moves to the right edge of the workspace. Ejecting the last member clears the anchor's tag.
+- `Super+Up/Down` — flip through the focused window's stack (only when the focused window is in a stack; otherwise normal focus-direction behaviour)
+- Max 2 windows per stack; tags are pruned per workspace when their window closes or leaves
+- The stack forms in the leftmost column slot of the ribbon wherever you tagged it — Zoolander draws new tab groups there; tagging decides which window the stack shows and what eject keeps
+- Kept deliberately separate from Split Columns: the two systems never share state
