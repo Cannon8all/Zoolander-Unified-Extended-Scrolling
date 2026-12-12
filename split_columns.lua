@@ -1,4 +1,43 @@
--- split_columns.lua — split Scrolling columns into vertical stacks (v4.7)
+-- split_columns.lua — split Scrolling columns into vertical stacks (v5.2)
+--
+--   v5.2 CHANGE — HYBRID NATIVE BASE: the hook stays installed in hook
+--     mode but only overrides geometry WHILE the workspace has consumed
+--     stacks (role_of non-empty for its windows). No stacks → every hook
+--     call returns nil → built-in Scrolling placement + native
+--     view-following run untouched (the default-config behaviour): focus
+--     moves and overview clicks scroll the view in one compositor
+--     transaction, no Lua camera, no re-check evals. Consume (Super+[/])
+--     builds vertical stacks again; the v5.0 fast-reveal machinery then
+--     serves the camera on that workspace only. Ejecting the last stack
+--     returns the workspace to fully native. "tabs" mode (Super+Alt+`)
+--     remains as the always-native escape hatch.
+--
+--   v5.1 CHANGE — NATIVE BASE (fork C): default mode was "tabs". The
+--     hook stays installed but returns nil on every call, so the built-in
+--     Scrolling placement — and its native view-following — runs
+--     untouched: focus moves and overview clicks scroll the view in one
+--     compositor transaction (no stale-focus race, no dead pause, no
+--     Lua-side camera). Consume/eject (Super+[ / ]) ride native tab
+--     groups instead of hook-mode strips; stack_columns is unaffected
+--     (always native). No-float enforcement survives: focus-triggered,
+--     run from rearrange() in both modes. Super+Alt+` still toggles back
+--     to the v5.0 hook mode.
+--
+--   v5.0 fix — REVEAL DEAD PAUSE (overview/switcher clicks felt slow):
+--     Recording 2026-12-12 (2681 samples, ws-1 + ws-2): every click on an
+--     off-screen tile showed the SAME pattern on EVERY strip — focus
+--     changes instantly, then ~1s of nothing, then the v4.9 reveal slides
+--     the camera (~150ms). Cause: the arrange that runs right after the
+--     click parses a STALE layout_info (focus field not updated yet), so
+--     the reveal cannot fire there; it waits for the next arrange, which
+--     only comes when the user does something else (~1s). "Other strips
+--     instant" was clicks on already-visible windows. FIX: the first hook
+--     call of every focused-workspace, compositor-triggered arrange
+--     schedules ONE debounced self-eval (~0.1s later) that re-arranges
+--     with fresh parse data, so the reveal fires ~0.1-0.2s after the
+--     click. Deduped (one pending eval), one-hop (the re-check's own
+--     arrange never reschedules), and keybind/reload arranges (fresh
+--     parse by construction) never schedule.
 --
 --   v4.7 fix — EMPTY-WORKSPACE STATE (camera parked off the strip):
 --     view_shift is re-anchored on keybinds (scroll_to_focus) and on
@@ -151,7 +190,7 @@
 --     uniform), but re-verify this with two monitors if overlaps ever
 --     appear on a background workspace.
 
-local M = { mode = "hook" } -- "hook" | "tabs"
+local M = { mode = "hook" } -- "hook" | "tabs" (v5.2: hook = hybrid native base)
 
 -- v4.5: STATEFUL ribbon offset per workspace (the scrolling "camera").
 -- Committed strip x of every window = baseline_pos + view_shift[ws].
@@ -215,6 +254,15 @@ local L = zl.MOD_LOGO
 -- Address-keyed state (stable across index shifts)
 local role_of = {}    -- addr -> "top" (host column) | "bottom" (consumed)
 local partner_of = {} -- addr -> partner addr (the other half of the stack)
+
+-- v5.2: does this workspace's window set contain a consumed stack? The
+-- hybrid gate: the hook overrides geometry only while this is true.
+local function has_stacks(d)
+    for _, w in ipairs(d.wins) do
+        if role_of[w.a] then return true end
+    end
+    return false
+end
 -- v4.2: live tiled addresses per workspace id (layout_info "workspace").
 -- Used by prune_state to only forget windows that genuinely closed on the
 -- workspace being parsed — never entries belonging to other workspaces.
@@ -504,14 +552,36 @@ end
 -- window can reveal it again.
 local last_reveal_focus
 
+-- v5.0 REVEAL RE-CHECK state (see header): recheck_pending dedupes the one
+-- scheduled eval; recheck_suppress + arrange_suppressed end the chain after
+-- one hop; from_rearrange marks arranges triggered by our own rearrange()
+-- (keybinds, reloads — parse already fresh there, never schedule).
+local recheck_pending = false
+local recheck_suppress = false
+local arrange_suppressed = false
+local from_rearrange = false
+local recheck_seq = 0
+
 local hook
 hook = function(index, count, width, height)
     if M.mode ~= "hook" then return nil end
+    -- v5.0: the first call of each arrange latches the re-check suppression
+    -- (set by M.reveal_check) and clears the flag, so the delayed re-check's
+    -- own arrange does not schedule another eval (one-hop chain).
+    if index == 0 then
+        arrange_suppressed = recheck_suppress
+        recheck_suppress = false
+    end
     -- v4.3: prune on EVERY arrange, not just on consume/eject. When one
     -- half of a split is closed, the arrange triggered by the close used
     -- to keep the survivor at half height (stale pairing state) until
     -- the next keybind. Pruning here heals it in the same arrange.
     prune_state()
+    -- v5.2 HYBRID GATE (fast path): the hook only overrides geometry while
+    -- a consumed stack exists. If no stack exists on ANY workspace, every
+    -- call returns nil → built-in Scrolling placement + native
+    -- view-following. Bails before the parse; this is the common case.
+    if not next(role_of) then return nil end
     -- Resolve this index to a window address. The layout_info windows
     -- array is in index order (verified live), so position index+1 is it.
     local d = parse()
@@ -533,6 +603,29 @@ hook = function(index, count, width, height)
     if count ~= focused_tiles then
         trace_hook("  -> count-guard bail")
         return nil
+    end
+    -- v5.2 HYBRID GATE (per-workspace): stacks exist somewhere but not on
+    -- this workspace → stay fully native (built-in placement + view).
+    if not has_stacks(d) then
+        trace_hook("  -> hybrid-gate: no stacks here, native")
+        return nil
+    end
+    -- v5.0: schedule the debounced reveal re-check (dedup: one pending).
+    -- Compositor-triggered arranges only (past the count guard); our own
+    -- rearrange() arranges and the re-check's arrange never schedule. The
+    -- 0.1s sleep lets layout_info's focus field catch up with a click
+    -- before the re-check parses it; the braces + & keep exec_command from
+    -- blocking the arrange (and the spawn non-blocking anyway). Self-heal:
+    -- if a spawned eval somehow never runs, the pending flag would block
+    -- every later arrange — after ~40 hook calls with no recheck, assume it
+    -- died and allow a fresh schedule (a duplicate eval is a harmless no-op).
+    if index == 0 and (not recheck_pending or hook_seq - recheck_seq > 40)
+        and not arrange_suppressed and not from_rearrange and zl.exec_command then
+        if zl.exec_command("{ sleep 0.1; zoolanderctl eval 'return _G.zl_split.reveal_check()'; } &") then
+            recheck_pending = true
+            recheck_seq = hook_seq
+            trace_hook("  -> recheck: scheduled")
+        end
     end
     -- NO-FLOAT ENFORCEMENT: snap the focused window back into a column if it
     -- floats without rule/maximize/Super+V justification. Placed after the
@@ -707,11 +800,31 @@ local function rearrange()
     -- Re-calling zl.set_layout with the function re-arranges the focused
     -- workspace immediately (verified live; zl.layout("center") is
     -- "unavailable" in Scrolling and does nothing).
+    -- v5.0: mark these arranges as self-triggered — their parse is fresh
+    -- (focus_direction updates layout_info synchronously), so the v4.9
+    -- reveal either already fired here or has nothing to heal; scheduling
+    -- a delayed re-check for them would be pure process churn.
+    from_rearrange = true
     pcall(zl.set_layout, hook)
     -- v4.2b: if pruning dissolved a pair (e.g. a window was moved to
     -- another workspace), arrange AGAIN so the surviving windows get their
     -- full-height geometry — the first arrange ran with the stale pair state.
     if prune_state() then pcall(zl.set_layout, hook) end
+    from_rearrange = false
+end
+
+-- v5.0: entry point for the debounced re-check eval that the hook spawns
+-- ~0.1s after a compositor-triggered arrange. Clears the pending flag,
+-- suppresses scheduling on the NEXT arrange (chain ends after one hop),
+-- and re-runs the hook so the v4.9 focus-reveal sees fresh layout_info
+-- and fires ~0.1-0.2s after an overview/switcher click instead of waiting
+-- ~1s for the next user-driven arrange.
+function M.reveal_check()
+    recheck_pending = false
+    recheck_suppress = true
+    trace_hook("recheck: running")
+    rearrange()
+    return "ok"
 end
 
 -- v4.9: wipe the persistent camera. The hook's focus-reveal now writes
@@ -732,8 +845,24 @@ end
 -- driven focus changes (follow_mouse) never call this, so pointer
 -- traversal cannot move the ribbon.
 function M.scroll_to_focus()
+    -- v5.1: tabs mode — the built-in Scrolling view follows focus
+    -- natively, so the strip math below would write a view_shift that
+    -- the dormant hook never reads. Still rearrange: no-float
+    -- enforcement is focus-triggered and lives in rearrange().
+    if M.mode ~= "hook" then
+        rearrange()
+        return false
+    end
     local d = parse()
     if not d then return false end
+    -- v5.2: hybrid — no stacks on this workspace → the gated hook stays
+    -- nil and native view-following already keeps focus visible; the
+    -- strip math below would write a view_shift nothing reads. Still
+    -- rearrange so focus-triggered no-float enforcement keeps running.
+    if not has_stacks(d) then
+        rearrange()
+        return false
+    end
     local ws = d.ws_id
     if not ws then return false end
     local shift = view_shift[ws] or 0
@@ -884,6 +1013,7 @@ end
 function M.toggle_mode()
     M.mode = (M.mode == "hook") and "tabs" or "hook"
     clear_state()
+    M.reset_camera() -- v5.1: don't carry a stale hook-mode camera across the toggle
     rearrange()
     osd("Split mode: " .. M.mode)
     return true
