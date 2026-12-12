@@ -498,6 +498,12 @@ local function enforce_no_float(d)
     end
 end
 
+-- v4.9 FOCUS-REVEAL dedup latch: the address the hook last healed onto a
+-- not-fully-visible focus; nil whenever the focus is fully visible
+-- (reset there), so a later pan + click on the SAME already-focused
+-- window can reveal it again.
+local last_reveal_focus
+
 local hook
 hook = function(index, count, width, height)
     if M.mode ~= "hook" then return nil end
@@ -561,12 +567,58 @@ hook = function(index, count, width, height)
             trace_hook(string.format("  -> spawn-follow: reveal win=%d ax=%s aw=%s width=%s shift0=%s committed=%s", arrival, tostring(ax), tostring(aw), tostring(width), tostring(shift0), tostring(ax + shift0)))
         end
     end
+    -- v4.9 FOCUS-REVEAL (overview / switcher clicks): the keybind heals in
+    -- init.lua run only after KEYBOARD focus moves; clicking an off-screen
+    -- column's tile in the overview (or a switcher tile) focuses it while
+    -- the camera stays parked elsewhere, so the selection looks dead (repro
+    -- 2026-12-14: focus event fires, geometry never moves). Heal here: when
+    -- the focused column is not FULLY visible (same rule as
+    -- scroll_to_focus: left edge past the left edge, or right edge past
+    -- the right edge) and the focus address differs from the last reveal
+    -- target, commit the same minimum shift scroll_to_focus() would, so
+    -- this very arrange shows it.
+    -- Oscillation-safe by construction: the reveal is a one-shot minimum
+    -- pan; once the column is fully visible the latch resets and the
+    -- deterministic formula makes any repeat on a stale parse a no-op.
+    -- This mirrors the keyboard path exactly — scroll_to_focus applies
+    -- the same rule after Super+arrow moves — so pointer-driven focus
+    -- (overview/switcher clicks, follow_mouse) and keybinds heal
+    -- identically. last_reveal_focus resets whenever the focus is fully
+    -- visible, so a re-pan + click on the same already-focused window
+    -- reveals again.
+    if d.focus ~= 0 then
+        local _, rfw = find_win(d, d.focus)
+        local fx, fww = pos[d.focus], slotw[d.focus]
+        local c0 = fx and (fx + (view_shift[d.ws_id or 0] or 0))
+        local on_screen = c0 and fww and c0 >= 0 and c0 + fww <= width
+        if on_screen then
+            last_reveal_focus = nil
+        elseif d.focus ~= last_reveal_focus and rfw and not rfw.floating
+            and not rfw.minimized and fx and fww then
+            local shift0 = view_shift[d.ws_id or 0] or 0
+            if c0 < 0 then
+                shift0 = -fx
+            else
+                shift0 = width - fww - fx
+            end
+            view_shift[d.ws_id or 0] = shift0
+            trace_hook(string.format("  -> focus-reveal: win=%d committed=%s width=%s shift0=%s",
+                d.focus, tostring(c0), tostring(width), tostring(shift0)))
+            last_reveal_focus = d.focus
+        end
+    end
     -- v4.5 FOLLOW-FOCUS (STATEFUL): apply the persistent per-workspace
     -- ribbon offset. The offset changes ONLY in M.scroll_to_focus()
-    -- (called by the keybind focus-direction binds); the hook never
-    -- derives geometry from layout_info's focus field, so pointer-driven
-    -- focus changes cannot move the ribbon — the v4.3 oscillation loop
-    -- is structurally impossible. A custom hook layout gets no built-in
+    -- (called by the keybind focus-direction binds) and in the v4.9
+    -- focus-reveal block above — which reads the focus field only to
+    -- commit a reveal shift when the focused column is not FULLY visible
+    -- and the focus address just changed — the same minimum-shift rule
+    -- scroll_to_focus() applies, so overview/switcher clicks heal
+    -- exactly like keyboard focus moves. The one-shot latch plus the
+    -- deterministic formula keep the v4.3 oscillation loop structurally
+    -- impossible: a reveal makes the column fully visible, which resets
+    -- the latch, so no arrange can ping-pong the camera. A custom hook
+    -- layout gets no built-in
     -- camera (zl.layout("reveal")/"pan" are "unavailable" here —
     -- verified live), so this stateful offset IS the camera.
     local shift = view_shift[d.ws_id or 0] or 0
@@ -662,8 +714,17 @@ local function rearrange()
     if prune_state() then pcall(zl.set_layout, hook) end
 end
 
--- v4.5: deterministic keybind-driven ribbon scroll — the ONLY writer of
--- view_shift. init.lua's focus-direction binds (Super+arrows) call this
+-- v4.9: wipe the persistent camera. The hook's focus-reveal now writes
+-- view_shift on ordinary arranges too, so test harnesses (and anything
+-- else reloading a workspace fixture) need a way to start each scenario
+-- from camera 0 instead of inheriting the previous scenario's offset.
+function M.reset_camera()
+    for k in pairs(view_shift) do view_shift[k] = nil end
+end
+
+-- v4.5: deterministic keybind-driven ribbon scroll — the PRIMARY writer of
+-- view_shift (v4.9 added the gated focus-reveal writer inside the hook).
+-- init.lua's focus-direction binds (Super+arrows) call this
 -- right after zl.focus_direction(): layout_info's focus field is fresh at
 -- that point (focus_direction updates it synchronously — verified live),
 -- so the ribbon offset is derived from the TRUE new focus and shifted by

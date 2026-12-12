@@ -175,6 +175,14 @@ def set_workspace(rt: LuaRuntime, widths: list[int], focus: int = 0, wsid: int =
     window = address `focus` (0 = none), on workspace id `wsid`. Addresses
     are offset by wsid*100 so different workspaces use distinct address
     ranges (like the real compositor, where every window has a unique id)."""
+    # v4.9: start every scenario from camera 0. The hook's focus-reveal
+    # now writes view_shift on ordinary arranges (when focus lands fully
+    # off-screen), so without this reset a scenario would inherit the
+    # previous scenario's ribbon offset through the shared wsid.
+    rt.execute(
+        "if _G.zl_split and _G.zl_split.reset_camera then "
+        "_G.zl_split.reset_camera() end"
+    )
     parts = []
     x = 0
     base = wsid * 100
@@ -372,6 +380,26 @@ def main() -> int:
         (-640, None, None, None),
     ]
     failures += not check("asymmetric widths: consumed width = host width", got, want10)
+
+    # 10b. v4.9 FOCUS-REVEAL (fresh runtime: pairing state from the tests
+    #     above must not leak in). Focus landing FULLY off-screen
+    #     (mirror-rightmost slot x=2560 in a 1920-wide area) must be
+    #     revealed on the very arrange — this is what overview/switcher
+    #     clicks on off-screen columns need (they focus the window but
+    #     never run a keybind heal). And focus on an on-screen column must
+    #     NOT move the camera: that is the oscillation guard, since pointer
+    #     traversal can only focus on-screen windows.
+    rt_r = new_runtime()
+    load(rt_r, "split_columns.lua")
+    set_workspace(rt_r, [640] * 5, focus=1)
+    got = [call_hook(rt_r, i, 5, 1920, H) for i in range(5)]
+    want_reveal = [
+        (x - 1280 if x is not None else x, y, w, h) for x, y, w, h in base
+    ]
+    failures += not check("focus-reveal: off-screen focus reveals this arrange", got, want_reveal)
+    set_workspace(rt_r, [640] * 5, focus=3)
+    got = [call_hook(rt_r, i, 5, 1920, H) for i in range(5)]
+    failures += not check("focus-reveal: on-screen focus leaves camera at 0", got, base)
 
     # 11. Diagnostics stay consistent (commit hook geometry to the model
     #     first, like the real compositor does, so the committed-geometry
