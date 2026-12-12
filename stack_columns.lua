@@ -17,6 +17,16 @@
 --   repeated Super+. peels tabs one by one; when the group shrinks to a
 --   lone column, focus lands on that survivor, not on the ejected column.
 --
+--   v0.2.11 eject goes DIRECTLY RIGHT (user request): the survivor keeps
+--   the stack slot and the ejected column lands in the slot IMMEDIATELY
+--   right of it. Verified live (front-tab and back-tab ejects alike):
+--   the compositor's group_remove already produces exactly that
+--   picture, so the common case chains NO move and the columns beyond
+--   the stack stay undisturbed. The old v0.2.3 chain to the RIGHT EDGE
+--   (which disturbed every column in between) is gone; the pathological
+--   "ejected left sitting in the old stack slot" case is corrected to
+--   one slot right of the survivor instead.
+--
 --   Columns stack on top of each other like tabs; one member shown at a
 --   time; Super+Up/Down flips through the stack (context-aware).
 --
@@ -28,7 +38,8 @@
 --              next to the tagged anchor and joined into its native tab
 --              group via zl.layout("group_join", dir).
 --   Super+.    Eject the shown (focused) column out of its tab group
---              (zl.layout("group_remove")). Ejecting the LAST member of
+--              (zl.layout("group_remove")); it lands directly RIGHT of
+--              the remaining stack. Ejecting the LAST member of
 --              a stack clears the anchor's tag.
 --   Super+Up / Super+Down  Flip through the stack — but ONLY when the
 --              focused window is a tab-group member (context-aware).
@@ -542,17 +553,6 @@ local function focus_on_member(addr)
     return d ~= nil and d.focus == addr
 end
 
-local function move_to_right_edge(addr, steps)
-    move_column_to(addr, function(d)
-        local m = 0
-        for _, t in ipairs(tiled(d)) do
-            local c = cx(t)
-            if c and c > m then m = c end
-        end
-        return m
-    end, false, steps)
-end
-
 -- Super+.: eject the SHOWN column from its tab group. v0.2: the target is
 -- the FRONT tab (what the user sees), not whatever keyboard focus lags on:
 -- focus is corrected onto the front tab first (best effort via tab cycling),
@@ -601,9 +601,49 @@ function M.eject()
         end
     end
     zl.layout("group_remove")
-    -- v0.2.3: pull the ejected column out of the old stack slot so the
-    -- picture matches the OSD ("Ejected N") at a glance.
-    move_to_right_edge(ejected, #tiled(d))
+    -- v0.2.11: eject DIRECTLY RIGHT (user request): the survivor keeps
+    -- the stack slot and the ejected column lands in the slot IMMEDIATELY
+    -- right of it. The compositor's group_remove already produces that
+    -- picture in the common case (verified live for front-tab and
+    -- back-tab ejects), so NO move is chained then — columns beyond the
+    -- stack stay undisturbed. Only the pathological "ejected left sitting
+    -- in the old stack slot" case (v0.2.3) is corrected, to one slot
+    -- right of the survivor, via the progress-checked focus-guarded
+    -- move_column_to (focus stays on the ejected column during the move).
+    do
+        local d2 = parse()
+        if d2 then
+            -- Survivor column: the group that remains (its members share
+            -- the column x), or the sole other former member once the
+            -- group dissolved to a lone column.
+            local survivor
+            local fr = front_member(d2, gid)
+            if fr then
+                survivor = fr.a
+            else
+                for _, a in ipairs(mem) do
+                    if a ~= ejected then survivor = a break end
+                end
+            end
+            if survivor then
+                local we = find_win_addr(d2, ejected)
+                local sw = find_win_addr(d2, survivor)
+                local ce, cs = we and cx(we), sw and cx(sw)
+                local placed = ce and cs and ce > cs
+                    and adjacent(d2, ejected, survivor)
+                if not placed then
+                    move_column_to(ejected, function(d)
+                        local sw2 = find_win_addr(d, survivor)
+                        local we2 = find_win_addr(d, ejected)
+                        if not sw2 or not we2 then return nil end
+                        -- centre of the slot that begins at the
+                        -- survivor's right edge
+                        return (sw2.x or 0) + (sw2.w or 0) + ((we2.w or 0) / 2)
+                    end, false, #tiled(d))
+                end
+            end
+        end
+    end
     -- v0.2.9: ejecting keeps focus ON the stack — sweep onto the group's
     -- new front tab so the next Super+. peels it; when the group dissolved
     -- to a lone column, focus lands on that survivor instead of being
