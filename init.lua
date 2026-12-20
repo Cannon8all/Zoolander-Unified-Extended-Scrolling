@@ -275,32 +275,25 @@ bind("SUPER + Return", "Terminal", function() return zl.exec_command("otter-term
 bind("SUPER + Space", "Launcher", function() return zl.exec_command("otter-launcher") end)
 bind("SUPER + Q", "Close Window", function() return zl.close_window() end)
 bind("SUPER + B", "Firefox", function() return zl.exec_command("firefox") end)
--- Toggle the FOCUSED column between 50% and 100% width, per workspace.
--- cycle_column_width targets the focused column; temporarily narrowing
--- width_presets to a single entry forces it to that width.
-local column_full = {}
-bind("SUPER + F", "Toggle Column Width", function()
-    local ws = zl.monitor_info(zl.active_monitor_index()).active_workspace.name
-    column_full[ws] = not column_full[ws]
-    zl.set_scrolling({ width_presets = column_full[ws] and { 1 } or { 0.5 } })
-    -- pcall: if cycle_column_width raises (e.g. focused workspace not
-    -- scrollable), the restore below must still run — otherwise the
-    -- narrowed preset list sticks until the next reload.
-    pcall(zl.cycle_column_width, "next")
-    zl.set_scrolling({ width_presets = { 0.25, 0.50, 0.75, 1 } })
-    -- split_columns v4: the strip x positions are derived from cached
-    -- column widths, which lag one arrange pass. A correction rearrange
-    -- right after the width change re-derives the strip immediately.
-    -- v4.8: route through scroll_to_focus so the camera follows the
-    -- focused column — widening a column can push it past the right edge
-    -- while the ribbon stays put; scroll_to_focus applies the minimum
-    -- shift that brings it fully visible (and runs that same correction
-    -- rearrange internally).
+-- Super+F: maximize the focused column, or restore it.
+-- Review 2026-12-20: replaced the old preset-mutation hack (per-workspace
+-- column_full flag + narrowing width_presets to one entry + cycling +
+-- restoring). Verified live on DP-1: zl.toggle_maximize gives the focused
+-- Scrolling column the full output width, and the second press restores
+-- its exact previous geometry, neighbours included. Stateless — no flag
+-- that can desync from the real column width, and width_presets are never
+-- touched (no race window, no restore path that can be skipped).
+bind("SUPER + F", "Maximize Column", function()
+    local r = zl.toggle_maximize()
+    -- Camera follow (same reason as the old width toggle): maximising
+    -- reshuffles the strip, so make sure the focused column ends up
+    -- fully visible. No-op when it already is.
     if _G.zl_split and _G.zl_split.scroll_to_focus then
         _G.zl_split.scroll_to_focus()
     elseif _G.zl_split and _G.zl_split.rearrange then
         _G.zl_split.rearrange()
     end
+    return r
 end)
 bind("SUPER + V", "Float Window", function()
     -- Marked floats stay floating (exempt from the no-float enforcement in
