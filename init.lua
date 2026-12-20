@@ -532,3 +532,12 @@ require("stack_columns")
 -- ~/.config/otter-shell/otter-theme-gen.conf). pcall: a missing or broken
 -- file keeps the border colours set above.
 pcall(require, "otter-theme")
+
+-- Collapse-to-50% on modifier-free title-bar drags: the compositor's drag
+-- gesture is internal (no drag event to hook), so a small C watcher reads
+-- raw evdev and calls stack_columns.collapse_if_full() mid-drag. Started
+-- once per login; the watcher's lockfile keeps duplicates out. Self-heals:
+-- recompiles from drag_collapse.c if the binary is missing.
+zl.on("startup", function()
+    zl.exec_command("test -x /home/cannonball/.config/zoolander/drag_collapse || cc -O2 -o /home/cannonball/.config/zoolander/drag_collapse /home/cannonball/.config/zoolander/drag_collapse.c; /home/cannonball/.config/zoolander/drag_collapse >> /home/cannonball/.config/zoolander/drag_collapse.log 2>&1")
+end)
