@@ -1,0 +1,1 @@
+-- Seed file: otter-theme-gen rewrites this with the wallpaper colours.

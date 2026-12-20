@@ -508,3 +508,9 @@ require("split_columns")
 -- split_columns: the stacking module registers no event handlers, so the
 -- split module's "must be required last" ordering rule is unaffected.
 require("stack_columns")
+
+-- Wallpaper theme: otter-theme-gen rewrites otter-theme.lua with the
+-- current wallpaper colours (template_zoolander in
+-- ~/.config/otter-shell/otter-theme-gen.conf). pcall: a missing or broken
+-- file keeps the border colours set above.
+pcall(require, "otter-theme")
