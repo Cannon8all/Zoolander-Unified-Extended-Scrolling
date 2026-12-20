@@ -22,7 +22,6 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/select.h>
-#include <time.h>
 #include <unistd.h>
 
 #define EV_KEY        0x01
@@ -54,16 +53,6 @@ struct dev {
 
 static struct dev devs[MAXDEV];
 static int ndev;
-
-static void log_msg(const char *msg)
-{
-    char buf[32];
-    time_t t = time(NULL);
-    strftime(buf, sizeof buf, "%H:%M:%S ", localtime(&t));
-    fputs(buf, stderr);
-    fputs(msg, stderr);
-    fputc('\n', stderr);
-}
 
 static void collapse(void)
 {
@@ -98,7 +87,6 @@ static void handle_event(struct dev *d, const struct ev *e)
             d->fired = 1;
             d->press = 0;             /* one collapse per press */
             collapse();
-            log_msg("drag detected -> collapse eval fired");
         }
     }
 }
@@ -109,17 +97,14 @@ int main(void)
 
     int lockfd = open(LOCKFILE, O_CREAT | O_RDWR, 0644);
     if (lockfd < 0) {
-        log_msg("cannot open lockfile");
         return 1;
     }
     if (flock(lockfd, LOCK_EX | LOCK_NB) != 0) {
-        log_msg("another daemon is running; exiting");
         return 0;
     }
 
     DIR *dir = opendir("/dev/input");
     if (!dir) {
-        log_msg("cannot open /dev/input");
         return 1;
     }
     struct dirent *ent;
@@ -136,10 +121,8 @@ int main(void)
     }
     closedir(dir);
     if (ndev == 0) {
-        log_msg("no readable input devices; exiting");
         return 1;
     }
-    log_msg("watching input devices");
 
     fd_set readfds;
     for (;;) {

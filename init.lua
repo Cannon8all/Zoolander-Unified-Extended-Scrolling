@@ -539,5 +539,5 @@ pcall(require, "otter-theme")
 -- once per login; the watcher's lockfile keeps duplicates out. Self-heals:
 -- recompiles from drag_collapse.c if the binary is missing.
 zl.on("startup", function()
-    zl.exec_command("test -x /home/cannonball/.config/zoolander/drag_collapse || cc -O2 -o /home/cannonball/.config/zoolander/drag_collapse /home/cannonball/.config/zoolander/drag_collapse.c; /home/cannonball/.config/zoolander/drag_collapse >> /home/cannonball/.config/zoolander/drag_collapse.log 2>&1")
+    zl.exec_command("test -x /home/cannonball/.config/zoolander/drag_collapse || cc -O2 -o /home/cannonball/.config/zoolander/drag_collapse /home/cannonball/.config/zoolander/drag_collapse.c; /home/cannonball/.config/zoolander/drag_collapse >/dev/null 2>&1")
 end)
