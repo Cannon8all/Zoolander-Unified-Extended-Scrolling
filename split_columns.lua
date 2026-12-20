@@ -572,16 +572,26 @@ hook = function(index, count, width, height)
         arrange_suppressed = recheck_suppress
         recheck_suppress = false
     end
-    -- v4.3: prune on EVERY arrange, not just on consume/eject. When one
-    -- half of a split is closed, the arrange triggered by the close used
-    -- to keep the survivor at half height (stale pairing state) until
-    -- the next keybind. Pruning here heals it in the same arrange.
-    prune_state()
     -- v5.2 HYBRID GATE (fast path): the hook only overrides geometry while
     -- a consumed stack exists. If no stack exists on ANY workspace, every
     -- call returns nil → built-in Scrolling placement + native
-    -- view-following. Bails before the parse; this is the common case.
+    -- view-following.
+    -- Review fix 2026-12-20: gate moved ABOVE prune_state so the common
+    -- case truly bails before the parse (prune_state parses layout_info
+    -- once per call — with N tiled windows that was N full parses per
+    -- arrange while no stacks existed anywhere). Safe to reorder: with an
+    -- empty role_of both prune loops are no-ops and the dissolve finds
+    -- nothing; the only skipped work is the live_on_ws refresh, whose
+    -- stale entries can never drop a live consume (a consumed window is
+    -- alive, hence present in `new` at the next prune).
     if not next(role_of) then return nil end
+    -- v4.3: prune on EVERY arrange (while stacks exist), not just on
+    -- consume/eject. When one half of a split is closed, the arrange
+    -- triggered by the close used to keep the survivor at half height
+    -- (stale pairing state) until the next keybind. Pruning here heals
+    -- it in the same arrange — role_of still holds the survivor, so the
+    -- gate above passes and this still runs.
+    prune_state()
     -- Resolve this index to a window address. The layout_info windows
     -- array is in index order (verified live), so position index+1 is it.
     local d = parse()
@@ -904,6 +914,15 @@ local function hook_consume(dir)
     local d = parse()
     local fi, fw = find_win(d, d and d.focus)
     if not fw then return false end
+    -- Review fix 2026-12-20: reject a focused window that is not a tiled
+    -- column (floating or minimized). Without this, pairing a rule-exempt
+    -- floater set the TILED partner role="top", so the hook returned that
+    -- partner half-height forever: floating windows are never in the live
+    -- set, so prune_state could not remove it and the dissolve loop kept
+    -- the pair (both roles present) until manual eject. tiled() already
+    -- excludes floating/minimized for the neighbour; this closes the same
+    -- hole on the focused side.
+    if fw.floating or fw.minimized then return false end
     if role_of[fw.a] then return false end -- already stacked (max 2)
     -- Neighbour: the closest tiled window strictly in that direction
     local best

@@ -221,10 +221,6 @@ zl.set_env("STEAM_FORCE_DESKTOPUI_SCALING", "1")
 -- Key bindings
 -- --------------------------------------------------------------------------
 local L = zl.MOD_LOGO
-local S = zl.MOD_SHIFT
-local A = zl.MOD_ALT
-local C = zl.MOD_CTRL
-local PR = 0xFFBD
 
 -- Custom bind helper (mirrors Default Zoolander Config)
 local named_keys = {
@@ -287,7 +283,10 @@ bind("SUPER + F", "Toggle Column Width", function()
     local ws = zl.monitor_info(zl.active_monitor_index()).active_workspace.name
     column_full[ws] = not column_full[ws]
     zl.set_scrolling({ width_presets = column_full[ws] and { 1 } or { 0.5 } })
-    zl.cycle_column_width("next")
+    -- pcall: if cycle_column_width raises (e.g. focused workspace not
+    -- scrollable), the restore below must still run — otherwise the
+    -- narrowed preset list sticks until the next reload.
+    pcall(zl.cycle_column_width, "next")
     zl.set_scrolling({ width_presets = { 0.25, 0.50, 0.75, 1 } })
     -- split_columns v4: the strip x positions are derived from cached
     -- column widths, which lag one arrange pass. A correction rearrange
