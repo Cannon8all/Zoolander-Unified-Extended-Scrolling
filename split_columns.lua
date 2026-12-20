@@ -992,7 +992,47 @@ local function hook_eject()
         stack_members[host] = nil
     end
     rearrange()
-    return true
+    -- v5.4: hand the peeled and anchor addresses to M.eject so it can
+    -- place the peeled column directly on the requested side.
+    return true, fw.a, alive[1]
+end
+
+-- v5.4: place the just-peeled column immediately left/right of the anchor
+-- (surviving stack member), replacing the old blind move_column fallback.
+-- Deterministic: re-read committed geometry each hop and shift one column
+-- per hop; a direction that fails to shrink the delta is blacklisted so
+-- inverted move_column semantics cannot oscillate the strip.
+local function place_adjacent(dir, peeled, anchor)
+    local banned = {}
+    for _ = 1, 10 do
+        local d = parse()
+        if not d or d.focus ~= peeled then return end
+        local _, pw = find_win(d, peeled)
+        local _, aw = find_win(d, anchor)
+        if not pw or not aw or not pw.x or not aw.x or not pw.w then return end
+        local target
+        if dir == "right" then target = aw.x + aw.w else target = aw.x - pw.w end
+        if pw.x == target then return end
+        local delta = target - pw.x
+        local need = (delta > 0) and "right" or "left"
+        if banned[need] then
+            need = (need == "right") and "left" or "right"
+            if banned[need] then return end
+        end
+        local before = delta
+        local okc, moved = pcall(zl.move_column, need)
+        local d2 = parse()
+        local _, pw2 = d2 and find_win(d2, peeled)
+        local _, aw2 = d2 and find_win(d2, anchor)
+        local delta2
+        if pw2 and aw2 and pw2.x and aw2.x and pw2.w and aw2.w then
+            if dir == "right" then delta2 = aw2.x + aw2.w - pw2.x
+            else delta2 = aw2.x - pw2.w end
+        end
+        if not (okc and moved) or (delta2 and math.abs(delta2) >= math.abs(before)) then
+            banned[need] = true
+        end
+    end
 end
 
 -- tabs mode: native tab-group consume/eject (hidden tabs, max 2 enforced)
@@ -1030,26 +1070,21 @@ function M.consume(dir)
     return tabs_consume(dir)
 end
 
--- Dissolve the focused stack; if `dir` is given ("left"/"right"),
--- move the expelled window one column that way (swap its order with
--- the neighbour). This is what makes a consume+expel cycle reverse
--- the column order: A B -> Super+] -> Super+] -> B A.
---
--- move_column quirk (verified live on DP-1): called immediately after
--- the eject rearrange it can return false for one direction but true
--- for the other (its edge semantics are counter-intuitive: "right"
--- fails while the focused column is the first in the built-in order).
--- We therefore fall back to the opposite direction so the swap always
--- happens; the net effect is still "each eject reverses the order".
+-- Peel the focused member out of its stack and, if `dir` is given,
+-- place it immediately left ("left") or right ("right") of the
+-- surviving anchor column. v5.4: deterministic hop-by-hop placement
+-- (place_adjacent) replaces the old blind move_column + opposite-side
+-- fallback, so Super+[ always ejects left of the survivor and Super+]
+-- always right of it.
 function M.eject(dir)
-    local ok
-    if M.mode == "hook" then ok = hook_eject() else ok = tabs_eject() end
-    if ok and dir then
-        local okc, moved = pcall(zl.move_column, dir)
-        if not (okc and moved) then
-            local other = (dir == "right") and "left" or "right"
-            pcall(zl.move_column, other)
-        end
+    local ok, peeled, anchor
+    if M.mode == "hook" then
+        ok, peeled, anchor = hook_eject()
+        -- v5.4: Super+[ ejects directly left of the survivor, Super+]
+        -- directly right — no blind fallback to the opposite side.
+        if ok and dir and anchor then place_adjacent(dir, peeled, anchor) end
+    else
+        ok = tabs_eject()
     end
     return ok
 end
