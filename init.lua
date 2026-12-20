@@ -164,7 +164,6 @@ zl.add_window_rule("app_id", "^(foot)$", { decorate = false })
 local float_rules = {
     { id = "^(launcher)$", no_anim = true },
     { id = "^(otter-launcher)$", no_anim = true },
-    { id = "^(otter-settings)$" },
     { id = "^(otter-popup)$", no_anim = true },
     { id = "^(otter-logout)$", no_anim = true },
     { id = "^(otter-polkit)$", no_anim = true },
