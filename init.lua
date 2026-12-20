@@ -74,10 +74,13 @@ zl.set_ssd({
 })
 zl.set_blur({ enabled = false })
 zl.set_dim({ inactive = false, strength = 0, special = 0, around = 0 })
--- NOTE: do not set scale < 1 here — on zoolander 0.1.56 (Dec 8 build) scaled
--- overview cards mis-hit: clicking a column no longer focuses it. Default
--- scale (1) keeps click-to-focus working with the top rail.
-zl.set_overview({ axis = "vertical", rail = "top" })
+-- NOTE: scale < 1 mis-hit overview clicks (columns not focusing) on
+-- zoolander 0.1.56 (Dec 8 build). Current build is 0.1.72 — retest
+-- click-to-focus after changing scale; if it regresses, drop back to 1.
+-- visible_windows = 2: a Scrolling card shows its first 2 columns at full
+-- size instead of cramming the whole strip into slivers; Super+scroll over
+-- the card pans the rest (0..32, default 0 fits every window).
+zl.set_overview({ axis = "vertical", rail = "top", scale = 0.8, visible_windows = 2 })
 
 -- --------------------------------------------------------------------------
 -- Animations
@@ -309,12 +312,14 @@ end)
 
 bind("SUPER + Tab", "Overview", function() return zl.toggle_overview() end)
 
--- Window switcher (Alt-Tab panel): live thumbnails of every window, one
--- tile each. Click a tile to jump straight to that window. Hold Alt and
--- keep tapping Tab to walk the list; releasing Alt confirms. Scope stays
--- at the default (all windows). Note: the built-in overview ALSO has
--- click-to-focus — it only mis-hit while set_overview had scale < 1
--- (fixed above; see the note there).
+-- Window switcher (Alt-Tab panel): live thumbnails, one tile each. Click a
+-- tile to jump straight to that window. Hold Alt and keep tapping Tab to
+-- walk the list; releasing Alt confirms. Scope = workspace: only the focused
+-- output's current-workspace windows are listed (pinned ones too), so
+-- Alt+Tab cycles what you're looking at instead of the whole desktop;
+-- scope = "output" would widen it to all workspaces on the focused monitor.
+-- thumbnail_height 200 (range 80..400, default 160) keeps tiles readable.
+zl.set_window_switcher({ scope = "workspace", thumbnail_height = 200 })
 bind("ALT + Tab", "Window Switcher Next", function() return zl.switch_windows("next") end, { repeating = true })
 bind("ALT + SHIFT + Tab", "Window Switcher Prev", function() return zl.switch_windows("prev") end, { repeating = true })
 
