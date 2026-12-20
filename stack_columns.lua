@@ -711,6 +711,38 @@ function M.eject()
     return true
 end
 
+-- v0.2.12: collapse the FOCUSED column to 0.5 iff it is full-width
+-- (geometry width == layout area width). Returns true when a collapse
+-- happened, false otherwise (not full-width, floating, no focus). Used by
+-- the Super+LMB move handler. Preset trick: narrow to {0.5}, cycle once,
+-- restore the list.
+function M.collapse_if_full()
+    local d = parse()
+    if not d then return false end
+    local fw
+    for _, w in ipairs(d.wins) do
+        if w.a == d.focus then fw = w break end
+    end
+    if not fw or fw.floating or fw.hidden then return false end
+    if not fw.w or not d.area_w or fw.w ~= d.area_w then return false end
+    zl.set_scrolling({ width_presets = { 0.5 } })
+    zl.cycle_column_width("next")
+    zl.set_scrolling({ width_presets = { 0.25, 0.5, 0.75, 1 } })
+    osd("Column collapsed to 50%")
+    return true
+end
+
+-- v0.2.12: Super+LMB move handler (user request 2026-12-20): moving a
+-- FULL-WIDTH column resizes it to 0.5 at grab time, so the drop lands as a
+-- clean half-width column instead of a full-width one. The modifier-free
+-- title-bar grab cannot be hooked from config (no drag event, no setting,
+-- no pointer API), and by user decision no helper process ships for it —
+-- the config stays process-free.
+function M.move_or_collapse()
+    M.collapse_if_full()
+    return zl.begin_move()
+end
+
 -- Super+Up / Super+Down (context-aware): step through the focused
 -- window's tab group. Returns false when the focused window is NOT a
 -- tab-group member, so init.lua can fall back to zl.focus_direction.

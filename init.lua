@@ -269,7 +269,14 @@ local function bind(keys, description, action, options)
 end
 
 -- Mouse
-zl.bind_mouse(L, 272, function() return zl.begin_move() end, { description = "Move Window" })
+-- Super+LMB drag: move, but a full-width column collapses to 0.5 at grab
+-- time so the drop lands as a clean half-width column (stack_columns).
+zl.bind_mouse(L, 272, function()
+    if _G.zl_stack and _G.zl_stack.move_or_collapse then
+        return _G.zl_stack.move_or_collapse()
+    end
+    return zl.begin_move()
+end, { description = "Move Window (full width collapses to 50%)" })
 
 -- Hot corners (outer corners only)
 zl.bind_hot_corner(0, zl.CORNER_TOP_LEFT, function() return zl.toggle_overview() end, { description = "Overview (hot corner)" })
