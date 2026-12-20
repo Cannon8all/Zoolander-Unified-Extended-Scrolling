@@ -178,7 +178,6 @@ local float_rules = {
     { id = "^(otter-overview)$", no_anim = true },
     { id = "^(otter-dock)$", no_anim = true },
     { id = "^(otter-wallpaper)$", no_anim = true },
-    { id = "^(otter-pkg)$" },
     { id = "^(io.github.lact-linux)$" },
     { id = "^(nm-connection-editor)$" },
     { id = "^(com.saivert.pwvucontrol)$" },
