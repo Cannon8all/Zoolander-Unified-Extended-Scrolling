@@ -575,16 +575,30 @@ function M.eject()
     end
     local gid = fw.tab_group
     local target = front_member(d, gid) or fw
+    -- Review fix 2026-12-20 (A): the eject contract is that the VISIBLE
+    -- (front) tab is what leaves the stack, and group_remove removes
+    -- whatever keyboard focus rests on — so focus must be verified on the
+    -- front tab before the call. focus_via_cycle alone can fail (tab steps
+    -- that never move focus); fall back to the focus_direction sweep, and
+    -- if neither lands focus on the front tab, abort rather than eject an
+    -- invisible card. Previously a failed correction ejected fw.a (an
+    -- invisible lag) while tag rules and the OSD narrated the front tab.
     local corrected = true
     if d.focus ~= target.a then
         corrected = focus_via_cycle(target.a, 16) and true or false
+        if not corrected then
+            corrected = focus_on_member(target.a)
+        end
+        local d_chk = parse()
+        if not d_chk or d_chk.focus ~= target.a then
+            osd("Can't focus the shown column — eject aborted")
+            trace("eject: focus correction failed, aborted")
+            return false
+        end
     end
-    -- Ground truth of what group_remove actually took out: it removes the
-    -- FOCUSED window. When focus could be corrected onto the shown tab, that
-    -- is the front tab; otherwise the compositor still ejects whatever
-    -- focus lags on (typically the anchor) — the tag rules must follow
-    -- reality, not the intent.
-    local ejected = corrected and target.a or fw.a
+    -- Ground truth: focus is verified on the front tab above, so the front
+    -- tab is exactly what group_remove takes out.
+    local ejected = target.a
     trace(string.format("eject: target=%s corrected=%s ejected=%s",
         tostring(target.a), tostring(corrected), tostring(ejected)))
     local n = 0
@@ -601,6 +615,23 @@ function M.eject()
         end
     end
     zl.layout("group_remove")
+    -- Review fix 2026-12-20 (B): wait for the compositor to COMMIT the
+    -- group_remove before reading the picture back. A stale snapshot still
+    -- shows the group intact, so front_member() would return the PRE-eject
+    -- front tab — the ejected window itself — making survivor == ejected
+    -- and sending move_column_to into a self-target loop that drags the
+    -- column across the strip. Bounded at 40 parse round-trips (this
+    -- module's clock idiom); on timeout we fall through with the best
+    -- available snapshot, never worse than before.
+    do
+        for _ = 1, 40 do
+            local dw = parse()
+            if dw then
+                local we = find_win_addr(dw, ejected)
+                if not we or we.tab_group == nil then break end
+            end
+        end
+    end
     -- v0.2.11: eject DIRECTLY RIGHT (user request): the survivor keeps
     -- the stack slot and the ejected column lands in the slot IMMEDIATELY
     -- right of it. The compositor's group_remove already produces that
