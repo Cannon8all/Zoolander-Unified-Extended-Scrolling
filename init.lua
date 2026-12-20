@@ -82,7 +82,11 @@ zl.set_dim({ inactive = false, strength = 0, special = 0, around = 0 })
 -- the card pans the rest (0..32, default 0 fits every window).
 -- axis stays "vertical" — horizontal (cards side by side) was tried and
 -- rejected: not good at all.
-zl.set_overview({ axis = "vertical", rail = "top", scale = 0.8, visible_windows = 2 })
+-- gap: without it the window cards on a workspace sit edge-to-edge, so the
+-- focused window's active border lands on the neighbour's edge and reads as
+-- a pink line cutting through it. A real gap keeps each border on its own
+-- card. Verified live 2026-12-20 at gap=48.
+zl.set_overview({ axis = "vertical", rail = "top", scale = 0.8, visible_windows = 2, gap = 48 })
 
 -- --------------------------------------------------------------------------
 -- Animations
