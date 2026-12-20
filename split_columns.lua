@@ -1029,34 +1029,6 @@ function M.eject(dir)
     return ok
 end
 
--- v5.3: pair two explicit addresses into a vertical 50/50 stack, called by
--- the drag watcher when a column is dropped in the top/bottom band of
--- another window (user request 2026-12-20). `order` picks which half is
--- on top: "d" = the dragged window, "t" = the target. Same guards as
--- hook_consume (tiled only, unstacked, no tab groups), no focus or
--- neighbour assumptions: the drop carries the addresses, the zone carries
--- the order.
-function M.drag_split(d_addr, t_addr, order)
-    if M.mode ~= "hook" then return false end
-    local d = parse()
-    if not d then return false end
-    local _, fw = find_win(d, d_addr)
-    local _, tw = find_win(d, t_addr)
-    if not fw or not tw then return false end
-    if fw.floating or fw.minimized or tw.floating or tw.minimized then return false end
-    if fw.tab_group or tw.tab_group then return false end
-    if role_of[fw.a] or role_of[tw.a] then return false end
-    local top_a, bottom_a
-    if order == "d" then top_a, bottom_a = d_addr, t_addr
-    else top_a, bottom_a = t_addr, d_addr end
-    role_of[top_a] = "top"
-    role_of[bottom_a] = "bottom"
-    partner_of[fw.a] = tw.a
-    partner_of[tw.a] = fw.a
-    rearrange()
-    return true
-end
-
 function M.toggle_mode()
     M.mode = (M.mode == "hook") and "tabs" or "hook"
     clear_state()
