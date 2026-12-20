@@ -148,6 +148,13 @@ end)
 -- Floating exceptions
 zl.add_window_rule("app_id", "^(steamwebhelper)$", { float = true })
 zl.add_window_rule("app_id", "^(steam_app_.*)$", { fullscreen = true, content = "game" })
+-- Steam client windows: the main window AND the Friends List both carry
+-- app_id "steam" (verified live 2026-12-20), so they are told apart by
+-- title. The main window opens at 75% of the strip, the Friends List at
+-- 25%. Width rules apply when the window opens; a later title change or
+-- Super+R cycle is left alone (see window-rules docs).
+zl.add_window_rule("title", "^(Steam)$", { width = 0.75 })
+zl.add_window_rule("title", "^(Friends List)$", { width = 0.25 })
 zl.add_window_rule("app_id", "^(gamescope)$", { float = true })
 zl.add_window_rule("app_id", "^(faugus)$", { float = true, idle_inhibit = true })
 zl.add_window_rule("app_id", "^(mpv)$", { content = "video", idle_inhibit = true })
