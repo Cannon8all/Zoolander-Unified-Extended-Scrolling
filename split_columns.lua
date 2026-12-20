@@ -2,7 +2,7 @@
 --
 --   v5.2 CHANGE — HYBRID NATIVE BASE: the hook stays installed in hook
 --     mode but only overrides geometry WHILE the workspace has consumed
---     stacks (role_of non-empty for its windows). No stacks → every hook
+--     stacks (stack_of non-empty for its windows). No stacks → every hook
 --     call returns nil → built-in Scrolling placement + native
 --     view-following run untouched (the default-config behaviour): focus
 --     moves and overview clicks scroll the view in one compositor
@@ -124,7 +124,7 @@
 --       always reverses the column order (A B -> B A).
 --
 --   Super+[        Directional LEFT. Unpaired: CONSUME into the left
---                  neighbour (50/50 split, max 2 per stack). Paired:
+--                  neighbour (vertical split, max 3 per stack). Paired:
 --                  EJECT — the expelled window moves one column LEFT
 --                  (zl.move_column), focus follows it.
 --   Super+]        Directional RIGHT. Unpaired: CONSUME into the right
@@ -252,14 +252,16 @@ end
 local L = zl.MOD_LOGO
 
 -- Address-keyed state (stable across index shifts)
-local role_of = {}    -- addr -> "top" (host column) | "bottom" (consumed)
-local partner_of = {} -- addr -> partner addr (the other half of the stack)
+-- Address-keyed state (stable across index shifts). v5.3: stacks hold up
+-- to 3 members in TOP->BOTTOM order (2 = 50/50, 3 = equal thirds).
+local stack_of = {}       -- addr -> host addr (stack id; slot owner at consume)
+local stack_members = {}  -- host addr -> { ordered member addrs, top..bottom }
 
 -- v5.2: does this workspace's window set contain a consumed stack? The
 -- hybrid gate: the hook overrides geometry only while this is true.
 local function has_stacks(d)
     for _, w in ipairs(d.wins) do
-        if role_of[w.a] then return true end
+        if stack_of[w.a] then return true end
     end
     return false
 end
@@ -376,27 +378,30 @@ local function strip_positions(list, area_w)
     local pos = {}      -- addr -> strip x (left-origin, pre-mirror)
     local slotw = {}    -- addr -> width of the slot it occupies
     local x = 0         -- next free slot x
-    local pair_done = {} -- addr -> true once the pair's slot is counted
+    local stack_done = {} -- host -> true once the stack's slot is counted
+    local stack_x = {}    -- host -> shared slot x
+    local stack_w = {}    -- host -> shared slot width
     for i = 1, #list do
         local win = list[i]
         local cw = width_cache[win.a]
         if not cw or cw <= 0 then cw = fallback_width() end
-        if role_of[win.a] then
-            local partner = partner_of[win.a]
-            if not pair_done[win.a] and not pair_done[partner] then
-                -- First member of a pair encountered: the pair takes the
-                -- current slot; both members share it.
+        local host = stack_of[win.a]
+        if host then
+            if not stack_done[host] then
+                -- First member of a stack encountered: the stack takes the
+                -- current slot; every member shares it.
+                stack_done[host] = true
+                stack_x[host] = x
+                stack_w[host] = cw
                 pos[win.a] = x
                 slotw[win.a] = cw
-                pair_done[win.a] = true
-                pair_done[partner] = true
                 x = x + cw
             else
-                -- Second member: share the partner's slot (no extra x).
-                pos[win.a] = pos[partner] or x - cw
-                -- slotw MUST match the partner's so both members mirror to
+                -- Later member: share the stack's slot (no extra x).
+                pos[win.a] = stack_x[host]
+                -- slotw MUST match the host's so all members mirror to
                 -- the SAME x (their cached widths may differ).
-                slotw[win.a] = slotw[partner] or cw
+                slotw[win.a] = stack_w[host]
             end
         else
             pos[win.a] = x
@@ -580,16 +585,16 @@ hook = function(index, count, width, height)
     -- case truly bails before the parse (prune_state parses layout_info
     -- once per call — with N tiled windows that was N full parses per
     -- arrange while no stacks existed anywhere). Safe to reorder: with an
-    -- empty role_of both prune loops are no-ops and the dissolve finds
+    -- empty stack_of both prune loops are no-ops and the dissolve finds
     -- nothing; the only skipped work is the live_on_ws refresh, whose
     -- stale entries can never drop a live consume (a consumed window is
     -- alive, hence present in `new` at the next prune).
-    if not next(role_of) then return nil end
+    if not next(stack_of) then return nil end
     -- v4.3: prune on EVERY arrange (while stacks exist), not just on
     -- consume/eject. When one half of a split is closed, the arrange
     -- triggered by the close used to keep the survivor at half height
     -- (stale pairing state) until the next keybind. Pruning here heals
-    -- it in the same arrange — role_of still holds the survivor, so the
+    -- it in the same arrange — stack_of still holds the survivor, so the
     -- gate above passes and this still runs.
     prune_state()
     -- Resolve this index to a window address. The layout_info windows
@@ -741,21 +746,26 @@ hook = function(index, count, width, height)
     end
     local x = pos[w.a]
     if not x then return nil end
-    local role = role_of[w.a]
-    if not role then
-        -- Unpaired window: hook-controlled x only; y/w/h built-in.
+    local host = stack_of[w.a]
+    if not host then
+        -- Unstacked window: hook-controlled x only; y/w/h built-in.
         trace_hook(string.format("  -> ret idx=%d win=%d x=%s", index, w.a, tostring(x)))
         return x, nil, nil, nil
     end
-    -- Paired window: 50/50 vertical split at the shared slot x.
-    local half = math.floor(height / 2)
-    if role == "top" then
-        return x, 0, nil, half
+    -- Stacked window: equal vertical slices at the shared slot x.
+    local members = stack_members[host] or { w.a }
+    local n = #members
+    local idx = 1
+    for i = 1, n do
+        if members[i] == w.a then idx = i break end
     end
-    -- Consumed window: match the host's width so the stack is flush.
-    local _, hw = find_win(d, partner_of[w.a])
-    local hw_w = (hw and hw.w) or width_cache[partner_of[w.a]]
-    return x, half, hw_w, height - half
+    local slice = math.floor(height / n)
+    local y = (idx - 1) * slice
+    local h = (idx == n) and (height - y) or slice
+    -- Every member matches the host's width so the stack is flush.
+    local _, hw = find_win(d, host)
+    local hw_w = (hw and hw.w) or width_cache[host]
+    return x, y, hw_w, h
 end
 
 -- v4.2: WORKSPACE-SCOPED pruning. Only forget pairing entries for windows
@@ -775,23 +785,25 @@ prune_state = function()
         if not w.floating then new[w.a] = true end
     end
     live_on_ws[ws] = new
-    for addr in pairs(role_of) do
-        if old[addr] and not new[addr] then role_of[addr] = nil end
+    for addr in pairs(stack_of) do
+        if old[addr] and not new[addr] then stack_of[addr] = nil end
     end
-    for addr in pairs(partner_of) do
-        if old[addr] and not new[addr] then partner_of[addr] = nil end
-    end
-    -- v4.2b: dangling-pair dissolve. If one half of a pair left the parsed
-    -- workspace (e.g. move_window_workspace), the surviving half must be
-    -- dissolved too, or it stays stuck at half height (its role="top" entry
-    -- survives while its partner's does not). Verified live 2026-12-05.
+    -- v4.2b/v5.3 dangling-member dissolve: drop dead members; a stack left
+    -- with <2 live members dissolves entirely (survivors return to
+    -- full-height columns), a stack that merely shrank keeps the remainder.
     local dissolved = false
-    for addr in pairs(role_of) do
-        local p = partner_of[addr]
-        if not p or not role_of[p] then
-            role_of[addr] = nil
-            partner_of[addr] = nil
-            if p then partner_of[p] = nil end
+    for host in pairs(stack_members) do
+        local ms = stack_members[host]
+        local alive = {}
+        for _, a in ipairs(ms) do
+            if stack_of[a] then alive[#alive + 1] = a end
+        end
+        if #alive < 2 then
+            for _, a in ipairs(ms) do stack_of[a] = nil end
+            stack_members[host] = nil
+            dissolved = true
+        elseif #alive < #ms then
+            stack_members[host] = alive
             dissolved = true
         end
     end
@@ -904,8 +916,8 @@ local function osd(msg)
 end
 
 local function clear_state()
-    role_of = {}
-    partner_of = {}
+    stack_of = {}
+    stack_members = {}
 end
 
 -- hook mode: stack the focused window with its neighbour in direction `dir`
@@ -923,7 +935,7 @@ local function hook_consume(dir)
     -- excludes floating/minimized for the neighbour; this closes the same
     -- hole on the focused side.
     if fw.floating or fw.minimized then return false end
-    if role_of[fw.a] then return false end -- already stacked (max 2)
+    if stack_of[fw.a] then return false end -- already stacked (max 3)
     -- Neighbour: the closest tiled window strictly in that direction
     local best
     for _, w in ipairs(tiled(d)) do
@@ -943,28 +955,41 @@ local function hook_consume(dir)
         end
     end
     if not best then return false end -- nothing that way
-    if role_of[best.a] then return false end -- neighbour already stacked
-    role_of[best.a] = "top"
-    role_of[fw.a] = "bottom"
-    partner_of[best.a] = fw.a
-    partner_of[fw.a] = best.a
+    -- v5.3: a neighbour already in a stack is JOINED (appended as the next
+    -- member) while the stack has room; a full stack refuses.
+    local host = stack_of[best.a]
+    if host then
+        if #stack_members[host] >= 3 then return false end
+        stack_members[host][#stack_members[host] + 1] = fw.a
+        stack_of[fw.a] = host
+    else
+        stack_of[best.a] = best.a
+        stack_of[fw.a] = best.a
+        stack_members[best.a] = { best.a, fw.a }
+    end
     rearrange()
     return true
 end
 
--- hook mode: dissolve the focused window's stack
+-- hook mode: peel the focused window out of its stack. A 3-stack shrinks
+-- to a 50/50 pair; the last peel dissolves whatever remains (v5.3).
 local function hook_eject()
     local d = parse()
     local _, fw = find_win(d, d and d.focus)
     if not fw then return false end
-    if not role_of[fw.a] then return false end
-    -- Dissolve the whole pair: both windows return to full-height columns
-    local partner = partner_of[fw.a]
-    role_of[fw.a] = nil
-    partner_of[fw.a] = nil
-    if partner then
-        role_of[partner] = nil
-        partner_of[partner] = nil
+    local host = stack_of[fw.a]
+    if not host then return false end
+    local ms = stack_members[host] or {}
+    local alive = {}
+    for _, a in ipairs(ms) do
+        if a ~= fw.a and stack_of[a] then alive[#alive + 1] = a end
+    end
+    stack_of[fw.a] = nil
+    if #alive >= 2 then
+        stack_members[host] = alive
+    else
+        for _, a in ipairs(alive) do stack_of[a] = nil end
+        stack_members[host] = nil
     end
     rearrange()
     return true
@@ -997,7 +1022,7 @@ function M.paired()
     local _, fw = find_win(d, d and d.focus)
     if not fw then return false end
     if M.mode == "tabs" then return fw.tab_group ~= nil end
-    return role_of[fw.a] ~= nil
+    return stack_of[fw.a] ~= nil
 end
 
 function M.consume(dir)
@@ -1084,26 +1109,31 @@ function M.toggle_floating_marked()
     return res
 end
 
--- Diagnostic: pairing-table consistency + committed-geometry consistency.
+-- Diagnostic: stack-table consistency + committed-geometry consistency.
 -- Reports "OK" or the first inconsistencies found.
 function M.debug()
     local problems = {}
-    local n_pairs = 0
-    for addr, role in pairs(role_of) do
-        local p = partner_of[addr]
-        if not p or role_of[p] ~= (role == "top" and "bottom" or "top")
-            or partner_of[p] ~= addr then
-            problems[#problems + 1] = "dangling role " .. addr .. ":" .. role
-        elseif addr < p then
-            n_pairs = n_pairs + 1
+    local n_stacks = 0
+    for host, ms in pairs(stack_members) do
+        if #ms < 2 or #ms > 3 then
+            problems[#problems + 1] = "bad size " .. #ms .. " at " .. host
+        end
+        for _, a in ipairs(ms) do
+            if stack_of[a] ~= host then
+                problems[#problems + 1] = "member " .. a .. " mis-linked to " .. host
+            end
+        end
+        if stack_of[host] ~= host then
+            problems[#problems + 1] = "host " .. host .. " not a member"
+        end
+        n_stacks = n_stacks + 1
+    end
+    for a in pairs(stack_of) do
+        if not stack_members[stack_of[a]] then
+            problems[#problems + 1] = "orphan member " .. a
         end
     end
-    for addr in pairs(partner_of) do
-        if not role_of[addr] then
-            problems[#problems + 1] = "orphan partner " .. addr
-        end
-    end
-    -- committed geometry: each pair must share x
+    -- committed geometry: stack members must share x
     local ok, s = pcall(zl.layout_info)
     if ok and type(s) == "string" and s ~= "" then
         local gx = {} -- addr -> committed geom x
@@ -1118,15 +1148,17 @@ function M.debug()
             if a then gx[a] = tonumber(x) end
             pos = st + 5
         end
-        for addr, role in pairs(role_of) do
-            local p = partner_of[addr]
-            if p and gx[addr] and gx[p] and gx[addr] ~= gx[p] then
-                problems[#problems + 1] =
-                    "pair x mismatch " .. addr .. "=" .. gx[addr] .. " vs " .. p .. "=" .. gx[p]
+        for host, ms in pairs(stack_members) do
+            for i = 2, #ms do
+                local a, b = ms[1], ms[i]
+                if gx[a] and gx[b] and gx[a] ~= gx[b] then
+                    problems[#problems + 1] =
+                        "stack x mismatch " .. a .. "=" .. gx[a] .. " vs " .. b .. "=" .. gx[b]
+                end
             end
         end
     end
-    return (#problems == 0) and ("OK (" .. n_pairs .. " pairs)")
+    return (#problems == 0) and ("OK (" .. n_stacks .. " stacks)")
         or ("PROBLEMS: " .. table.concat(problems, "; "))
 end
 
@@ -1149,11 +1181,14 @@ function M.ws_live()
     return (#parts == 0) and "(none)" or table.concat(parts, " ")
 end
 
--- Dump pairing state (role_of / partner_of)
+-- Dump stack state (host -> ordered members)
 function M.state()
     local t = {}
-    for a, r in pairs(role_of) do t[#t + 1] = "role " .. a .. "=" .. r end
-    for a, p in pairs(partner_of) do t[#t + 1] = "partner " .. a .. "->" .. p end
+    for host, ms in pairs(stack_members) do
+        local parts = {}
+        for i, a in ipairs(ms) do parts[i] = tostring(a) end
+        t[#t + 1] = "stack " .. host .. "=[" .. table.concat(parts, ",") .. "]"
+    end
     table.sort(t)
     return (#t == 0) and "(empty)" or table.concat(t, " ")
 end
