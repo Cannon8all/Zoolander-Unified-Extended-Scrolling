@@ -80,6 +80,8 @@ zl.set_dim({ inactive = false, strength = 0, special = 0, around = 0 })
 -- visible_windows = 2: a Scrolling card shows its first 2 columns at full
 -- size instead of cramming the whole strip into slivers; Super+scroll over
 -- the card pans the rest (0..32, default 0 fits every window).
+-- axis stays "vertical" — horizontal (cards side by side) was tried and
+-- rejected: not good at all.
 zl.set_overview({ axis = "vertical", rail = "top", scale = 0.8, visible_windows = 2 })
 
 -- --------------------------------------------------------------------------
@@ -319,7 +321,9 @@ bind("SUPER + Tab", "Overview", function() return zl.toggle_overview() end)
 -- Alt+Tab cycles what you're looking at instead of the whole desktop;
 -- scope = "output" would widen it to all workspaces on the focused monitor.
 -- thumbnail_height 200 (range 80..400, default 160) keeps tiles readable.
-zl.set_window_switcher({ scope = "workspace", thumbnail_height = 200 })
+-- hover_select: the selection follows the pointer over tiles, so hovering
+-- gives visual feedback before committing; click also chooses either way.
+zl.set_window_switcher({ scope = "workspace", thumbnail_height = 200, hover_select = true })
 bind("ALT + Tab", "Window Switcher Next", function() return zl.switch_windows("next") end, { repeating = true })
 bind("ALT + SHIFT + Tab", "Window Switcher Prev", function() return zl.switch_windows("prev") end, { repeating = true })
 
