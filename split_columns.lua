@@ -256,6 +256,10 @@ local L = zl.MOD_LOGO
 -- to 3 members in TOP->BOTTOM order (2 = 50/50, 3 = equal thirds).
 local stack_of = {}       -- addr -> host addr (stack id; slot owner at consume)
 local stack_members = {}  -- host addr -> { ordered member addrs, top..bottom }
+local stack_width = {}    -- host addr -> explicit stack width px (v5.5 resize)
+local stack_prev = {}     -- host addr -> width to restore after a "max"
+-- Mirrors init.lua's width_presets; used by M.resize_stack("cycle").
+local PRESETS = { 0.25, 0.50, 0.75, 1.00 }
 
 -- v5.2: does this workspace's window set contain a consumed stack? The
 -- hybrid gate: the hook overrides geometry only while this is true.
@@ -383,9 +387,9 @@ local function strip_positions(list, area_w)
     local stack_w = {}    -- host -> shared slot width
     for i = 1, #list do
         local win = list[i]
-        local cw = width_cache[win.a]
-        if not cw or cw <= 0 then cw = fallback_width() end
         local host = stack_of[win.a]
+        local cw = (host and stack_width[host]) or width_cache[win.a]
+        if not cw or cw <= 0 then cw = fallback_width() end
         if host then
             if not stack_done[host] then
                 -- First member of a stack encountered: the stack takes the
@@ -762,9 +766,11 @@ hook = function(index, count, width, height)
     local slice = math.floor(height / n)
     local y = (idx - 1) * slice
     local h = (idx == n) and (height - y) or slice
-    -- Every member matches the host's width so the stack is flush.
+    -- Every member matches the host's width so the stack is flush;
+    -- v5.5: an explicit stack width (Super+R / Super+F on any member)
+    -- wins over the host's built-in width.
     local _, hw = find_win(d, host)
-    local hw_w = (hw and hw.w) or width_cache[host]
+    local hw_w = stack_width[host] or (hw and hw.w) or width_cache[host]
     return x, y, hw_w, h
 end
 
@@ -801,6 +807,8 @@ prune_state = function()
         if #alive < 2 then
             for _, a in ipairs(ms) do stack_of[a] = nil end
             stack_members[host] = nil
+            stack_width[host] = nil
+            stack_prev[host] = nil
             dissolved = true
         elseif #alive < #ms then
             stack_members[host] = alive
@@ -918,6 +926,8 @@ end
 local function clear_state()
     stack_of = {}
     stack_members = {}
+    stack_width = {}
+    stack_prev = {}
 end
 
 -- hook mode: stack the focused window with its neighbour in direction `dir`
@@ -1087,6 +1097,42 @@ function M.eject(dir)
         ok = tabs_eject()
     end
     return ok
+end
+
+-- v5.5: resize the whole stack the focused member belongs to. kind
+-- "cycle" advances through PRESETS (Super+R); "max" toggles full output
+-- width and back (Super+F). All members follow because the hook renders
+-- every member at the stack width. Returns false when the focus is not
+-- in a stack, so the binds fall through to the native per-column path.
+function M.resize_stack(kind)
+    local d = parse()
+    if not d then return false end
+    local _, fw = find_win(d, d.focus)
+    if not fw then return false end
+    local host = stack_of[fw.a]
+    if not host then return false end
+    local _, hw = find_win(d, host)
+    local cur = stack_width[host] or (hw and hw.w) or width_cache[host]
+        or math.floor(d.area_w / 2)
+    if kind == "cycle" then
+        local idx = 1
+        for i, f in ipairs(PRESETS) do
+            if math.floor(d.area_w * f) > cur then idx = i break end
+        end
+        stack_prev[host] = stack_prev[host] or cur
+        stack_width[host] = math.floor(d.area_w * PRESETS[idx])
+    elseif kind == "max" then
+        if stack_width[host] and stack_width[host] >= d.area_w then
+            stack_width[host] = stack_prev[host]
+        else
+            stack_prev[host] = stack_width[host] or cur
+            stack_width[host] = d.area_w
+        end
+    else
+        return false
+    end
+    rearrange()
+    return true
 end
 
 function M.toggle_mode()

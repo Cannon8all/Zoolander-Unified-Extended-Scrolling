@@ -300,6 +300,16 @@ bind("SUPER + B", "Firefox", function() return zl.exec_command("firefox") end)
 -- that can desync from the real column width, and width_presets are never
 -- touched (no race window, no restore path that can be skipped).
 bind("SUPER + F", "Maximize Column", function()
+    -- v5.5: inside a split stack, resize the WHOLE column (every member)
+    -- instead of maximizing just the focused window.
+    if _G.zl_split and _G.zl_split.paired and _G.zl_split.paired()
+        and _G.zl_split.resize_stack then
+        local r = _G.zl_split.resize_stack("max")
+        if r then
+            if _G.zl_split.scroll_to_focus then _G.zl_split.scroll_to_focus() end
+            return true
+        end
+    end
     local r = zl.toggle_maximize()
     -- Camera follow (same reason as the old width toggle): maximising
     -- reshuffles the strip, so make sure the focused column ends up
@@ -450,6 +460,16 @@ bind("SUPER + SHIFT + CTRL + right", "Move Column to Monitor Right", function() 
 
 -- Column width toggle: 25% → 50% → 75% → 100%
 bind("SUPER + R", "Cycle Column Width", function()
+    -- v5.5: inside a split stack, cycle the WHOLE column's width (every
+    -- member) instead of just the focused window's column.
+    if _G.zl_split and _G.zl_split.paired and _G.zl_split.paired()
+        and _G.zl_split.resize_stack then
+        local r = _G.zl_split.resize_stack("cycle")
+        if r then
+            if _G.zl_split.scroll_to_focus then _G.zl_split.scroll_to_focus() end
+            return true
+        end
+    end
     local r = zl.cycle_column_width("next")
     -- v4.8: same camera-follow as Super+F — a width change must not leave
     -- the focused column parked off-screen.
