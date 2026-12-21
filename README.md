@@ -18,7 +18,7 @@ A unified single-file Zoolander window manager configuration built around the **
 - `Super+Shift+Ctrl+arrows` move the focused column to the adjacent monitor
 - `Super+PgUp/PgDn` cycle to the previous/next workspace
 - `Super+Scroll` cycle workspaces
-- `Super+F` toggle the focused column between 50% and 100% width
+- `Super+F` maximize/restore the focused column (full output width ↔ its previous geometry)
 - `Super+R` cycle the focused column's width preset (25% → 50% → 75% → 100%)
 - Width changes keep the camera on the focused column: after `Super+F`/`Super+R` the ribbon scrolls by the minimum needed to bring it fully into view — a widened column can never end up parked off-screen
 - `Super+Home` sends the focused column to the leftmost slot — pairs with overview / switcher clicks: the click focuses the window, `Super+Home` slides it all the way left
@@ -27,11 +27,11 @@ A unified single-file Zoolander window manager configuration built around the **
 ## Window Management
 
 - `Super+Q` close, `Super+V` float, `Super+Ctrl+F` fullscreen
-- Stray floaters are tiled back into a column automatically — windows stay floating only when a window rule exempts them (Steam, gamescope, launcher, settings, screenshot tools…), they are maximized/fullscreen, or you floated them with `Super+V` (which exempts them; press `Super+V` again to re-tile and clear the exemption)
+- Stray floaters are tiled back into a column automatically — windows stay floating only when a window rule exempts them (Steam, gamescope, launcher, screenshot tools…), they are maximized/fullscreen, or you floated them with `Super+V` (which exempts them; press `Super+V` again to re-tile and clear the exemption)
 - `Super+arrows` focus direction, `Super+Shift+arrows` focus adjacent monitor
 - Holding `Super+Left`/`Super+Right` sweeps focus across columns (repeat-while-held; starts after the 300 ms key repeat delay, then 10 steps/s)
-- Super-drag to move windows
-- Steam games (`steam_app_*`) auto-fullscreen and get the `game` content type (VRR / low-latency path); `steamwebhelper` and gamescope float
+- Super+left-drag moves the focused window; a full-width column collapses to 50% at grab time so the drop lands as a clean half-width column (evdev watcher, `drag_collapse.c`). A plain left-drag on a window's title bar moves a tiled window natively
+- Steam games (`steam_app_*`) auto-fullscreen and get the `game` content type (VRR / low-latency path); `steamwebhelper` and gamescope float; the Steam main window opens at 75% width and its Friends List at 25% (title rules)
 
 ## Effects
 
@@ -61,7 +61,7 @@ A unified single-file Zoolander window manager configuration built around the **
 - `Super+]` — consume the column to the **right** of the focused window into a vertical 50/50 stack; when the focused window is already in a stack, eject it (swapping column order: A B → B A)
 - `Super+[` — same, mirrored to the **left**
 - `Super+Alt+\`` — toggle split mode between `hook` (true visible 50/50 stacks) and `tabs` (native tab groups, back tab hidden)
-- Max 2 windows per stack; stacking is per workspace and workspaces never interfere with each other
+- Stacks can hold more than 2 windows; stacking is per workspace and workspaces never interfere with each other
 - A stack occupies one column slot: no gaps, no overlaps; the consumed window matches its host's width
 - `Super+F` width toggle still works on a stacked (paired) column — the stack's width follows `width_presets` like any column; the split only pins its x position and the 50/50 height division
 - Moving one half of a stack to another workspace, or closing one half, dissolves the stack on both sides cleanly
@@ -72,7 +72,7 @@ A unified single-file Zoolander window manager configuration built around the **
 
 - `Super+P` — tag the focused column as a stackable anchor (toggle). Multiple stacks per workspace.
 - `Super+,` — push the focused column into the nearest tagged stack; the tagged anchor becomes the front (shown) tab of the stack
-- `Super+.` — eject the shown (front) column from its stack — only when the focused window is IN that stack. The ejected column moves to the right edge.
+- `Super+.` — eject the shown (front) column from its stack — only when the focused window is IN that stack. The shown (front) tab is guaranteed to be the one that leaves (focus is corrected onto it first, or the eject aborts); the ejected column lands in the slot immediately right of the surviving stack
 - After an eject, focus stays on the stack — on its new front tab, or on the last surviving column if the stack shrank to one — so pressing `Super+.` again peels the next tab. Ejecting the last member clears the anchor's tag.
 - `Super+Up/Down` — flip through the focused window's stack (only when the focused window is in a stack; otherwise normal focus-direction behaviour)
 - A stack can hold as many windows as you push into it — up to 16 tabs (Zoolander's per-group cap). Tags are pruned per workspace when their window closes or leaves
