@@ -47,7 +47,7 @@ struct dev {
     int fd;
     int press, fired;
     long dx, dy;
-    char acc[256]; /* partial-event carry */
+    char acc[1024]; /* partial-event carry; a single read() can burst */
     int acclen;
 };
 
@@ -141,12 +141,23 @@ int main(void)
                 continue;
             char tmp[512];
             ssize_t n = read(d->fd, tmp, sizeof tmp);
-            if (n <= 0)
+            if (n <= 0) {
+                /* The device vanished or is erroring (unplugged, suspended,
+                 * virtual): select() keeps reporting it readable forever,
+                 * which spun this loop at 100% of one core. Drop the fd so
+                 * the next select() stops polling it; exit when none remain. */
+                close(d->fd);
+                devs[i] = devs[ndev - 1];
+                ndev--;
+                i--;
+                if (ndev == 0)
+                    return 0;
                 continue;
-            if (d->acclen + (size_t)n >= sizeof d->acc) {
-                /* pathological: drop the carry and start fresh */
-                d->acclen = 0;
             }
+            if (d->acclen < 0 || d->acclen >= (int)sizeof d->acc)
+                d->acclen = 0;
+            if ((size_t)n > sizeof d->acc - (size_t)d->acclen)
+                n = (ssize_t)(sizeof d->acc - (size_t)d->acclen);
             memcpy(d->acc + d->acclen, tmp, (size_t)n);
             d->acclen += (int)n;
             while (d->acclen >= EVSZ) {
